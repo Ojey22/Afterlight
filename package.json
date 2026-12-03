@@ -1,0 +1,19 @@
+{
+  "name": "afterlight",
+  "version": "1.0.0",
+  "description": "An explorable, cinematic journey through six volumetric nebula environments, set to the *Afterlight* soundtrack. Pure WebGL2 + Web Audio: no build step, no dependencies.",
+  "main": "index.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1",
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "devDependencies": {
+    "vite": "^8.4.1"
+  }
+}
