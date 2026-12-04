@@ -117,7 +117,7 @@ Every push and pull request is built by GitHub Actions (`.github/workflows/build
 | [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) | Vercel, GitHub and GitHub Pages; how Vite handles the soundtrack |
 | [`docs/ASSET_CREDITS.md`](docs/ASSET_CREDITS.md) | Soundtrack, fonts and software licences |
 
-## Creditss
+## Credits
 
 Concept, design and development: **Ojas Srivastava**.
 
