@@ -1302,21 +1302,11 @@ async function drawWatermark(cx, w, h, env) {
   spaced(`${env.no} · ${env.name.toUpperCase()}`, `400 ${small}px "IBM Plex Mono", ui-monospace, monospace`, small * 0.2, w - m, h - m);
   cx.restore();
 }
-// saving: the published page uses its downloads permission; a standalone copy downloads directly
-let dlCap = null;
-if (window.claude && typeof window.claude.use === 'function') window.claude.use('downloads').then(d => { dlCap = d; }).catch(() => {});
-async function savePhoto() {
+// saving: download the captured photograph directly
+function savePhoto() {
   if (!lastShot) return;
-  if (dlCap) {
-    try { await dlCap.save({ filename: lastShot.name, data: lastShot.blob }); toast('Photograph saved', 2200); }
-    catch (e) {
-      const c = e && e.code;
-      toast(c === 'declined' ? 'Save cancelled' : c === 'rate_limited' ? 'A save prompt is already open' : c === 'too_large' ? 'Too large to save here; try a smaller resolution' : 'Saving is not available in this view', 3200);
-    }
-    return;
-  }
   const a = document.createElement('a'); a.href = lastShot.url; a.download = lastShot.name; document.body.appendChild(a); a.click(); a.remove();
-  toast(window.claude ? 'If nothing downloads, open the page in claude.ai to save' : 'Photograph saved', 3200);
+  toast('Photograph saved', 3200);
 }
 $('pShot').onclick = capturePhoto;
 $('pSave').onclick = savePhoto;
