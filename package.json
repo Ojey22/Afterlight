@@ -1,18 +1,25 @@
 {
   "name": "afterlight",
   "version": "1.0.0",
-  "description": "An explorable, cinematic journey through six volumetric nebula environments, set to the *Afterlight* soundtrack. Pure WebGL2 + Web Audio: no build step, no dependencies.",
-  "main": "index.js",
+  "private": true,
+  "description": "AFTERLIGHT: an explorable, cinematic journey through six volumetric nebula environments, rendered live with WebGL2 and set to its own soundtrack.",
+  "author": "Ojas Srivastava",
+  "license": "ISC",
+  "type": "commonjs",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1",
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview"
   },
-  "keywords": [],
-  "author": "",
-  "license": "ISC",
-  "type": "commonjs",
+  "keywords": [
+    "webgl2",
+    "glsl",
+    "volumetric",
+    "nebula",
+    "raymarching",
+    "web-audio",
+    "vite"
+  ],
   "devDependencies": {
     "vite": "^8.4.1"
   }

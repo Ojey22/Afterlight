@@ -1,8 +1,27 @@
+# dependencies and build output (recreated by `npm ci` and `npm run build`)
 node_modules/
 dist/
 .vite/
+
+# logs
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+*.log
+
+# local environment
 .env
 .env.*
-!.env.example
+*.local
+
+# editors and operating systems
+.vscode/*
+!.vscode/extensions.json
+.idea/
 .DS_Store
 Thumbs.db
+desktop.ini
+
+# keep an example env file if one is ever added
+!.env.example
