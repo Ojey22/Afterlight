@@ -1,307 +1,17 @@
-<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#050609">
-<meta name="description" content="AFTERLIGHT — a cinematic journey through volumetric nebulae, rendered live in the browser.">
-<title>Afterlight</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;0,500;0,600;1,300;1,400;1,500&family=IBM+Plex+Mono:wght@300;400;500&family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&display=swap" rel="stylesheet">
-<style>
-/* VOICE occasion — hushed, cinematic, an exhibition in the dark
-   IDEA a film's opening reel: the viewport is the lens, UI is end-credit type
-   PICTURE a raymarched volumetric universe filling the whole screen
-   COLOUR deep space #050609, light comes only from the environment; ivory type
-   TYPE Cormorant Garamond (titles) + IBM Plex Mono (coordinates)
-   LAYOUT full-bleed canvas; corners hold tiny metadata; phone keeps the same corners */
-:root{color-scheme:dark;--void:#050609;--ivory:#e9e1d3;--dim:rgba(233,225,211,.46);--faint:rgba(233,225,211,.18);--serif:"Cormorant Garamond",Georgia,"Times New Roman",serif;--mono:"IBM Plex Mono",ui-monospace,"SFMono-Regular",Menlo,Consolas,monospace}
-*{box-sizing:border-box;min-width:0}
-[hidden]{display:none!important}
-html,body{height:100%;margin:0;background:var(--void);color:var(--ivory);overflow:hidden;overscroll-behavior:none}
-body{font:13px/1.5 var(--mono);-webkit-font-smoothing:antialiased;touch-action:none;user-select:none;-webkit-user-select:none}
-canvas#gl{position:fixed;inset:0;width:100%;height:100%;display:block;cursor:grab}
-canvas#gl.drag{cursor:grabbing}
-button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
-button:focus-visible{outline:1px solid var(--dim);outline-offset:6px}
+// AFTERLIGHT — the WebGL2 engine. Loaded by index.html as an ES module (strict mode).
+// GLSL sources live in ./shaders/ and arrive as text through Vite's ?raw imports.
+import VS_FS_SRC from './shaders/fullscreen.vert.glsl?raw';
+import GLSL_COMMON_SRC from './shaders/common.glsl?raw';
+import FS_NEBULA_SRC from './shaders/nebula.frag.glsl?raw';
+import FS_BRIGHT_SRC from './shaders/bright.frag.glsl?raw';
+import FS_BLUR_SRC from './shaders/blur.frag.glsl?raw';
+import FS_COMPOSITE_SRC from './shaders/composite.frag.glsl?raw';
+import VS_STARS_SRC from './shaders/stars.vert.glsl?raw';
+import FS_STARS_SRC from './shaders/stars.frag.glsl?raw';
+import VS_DUST_SRC from './shaders/dust.vert.glsl?raw';
+import FS_DUST_SRC from './shaders/dust.frag.glsl?raw';
 
-/* ---------- intro ---------- */
-#intro{position:fixed;inset:0;display:grid;place-items:center;background:var(--void);z-index:20;transition:opacity 3.2s cubic-bezier(.4,0,.2,1)}
-#intro.gone{opacity:0;pointer-events:none}
-#ember{position:absolute;left:50%;top:50%;width:70vmin;height:70vmin;transform:translate(-50%,-50%);background:radial-gradient(closest-side,rgba(150,22,40,.30),rgba(80,10,24,.10) 45%,transparent 72%);opacity:0;animation:ember 9s ease-in-out .6s forwards, breathe 7s ease-in-out 9.6s infinite;filter:blur(6px)}
-@keyframes ember{0%{opacity:0;transform:translate(-50%,-50%) scale(.6)}100%{opacity:1;transform:translate(-50%,-50%) scale(1)}}
-@keyframes breathe{0%,100%{opacity:1}50%{opacity:.72}}
-.ititle{position:relative;text-align:center;padding-inline:max(5vw,16px)}
-.ititle h1{font:300 clamp(28px,8.2vw,120px)/1 var(--serif);letter-spacing:.42em;margin:0 -.42em 0 0;white-space:nowrap;color:#f1e7da;opacity:0;filter:blur(14px);animation:materialize 5.5s cubic-bezier(.2,.6,.2,1) 1.6s forwards}
-@keyframes materialize{0%{opacity:0;filter:blur(14px);letter-spacing:.7em}100%{opacity:1;filter:blur(0);letter-spacing:.42em}}
-.ititle p{font:italic 300 clamp(17px,2.2vw,23px)/1.4 var(--serif);color:var(--dim);margin:22px 0 0;opacity:0;animation:fade 3s ease 4.6s forwards}
-@keyframes fade{to{opacity:1}}
-@keyframes materializeSm{0%{opacity:0;filter:blur(14px);letter-spacing:.4em}100%{opacity:1;filter:blur(0);letter-spacing:.26em}}
-#load{margin:64px auto 0;width:min(260px,60vw);opacity:0;animation:fade 2s ease 3.2s forwards}
-#loadbar{height:1px;background:var(--faint);position:relative;overflow:hidden}
-#loadfill{position:absolute;inset:0;transform-origin:left;transform:scaleX(0);background:linear-gradient(90deg,rgba(165,42,70,.4),#e9b8a8);transition:transform .35s ease}
-#loadtxt{display:flex;justify-content:space-between;gap:12px;margin-top:12px;font-size:10.5px;letter-spacing:.14em;color:var(--dim);text-transform:uppercase}
-#enter{display:block;margin:58px auto 0;font:400 12px var(--mono);letter-spacing:.42em;padding:14px 4px 12px .42em;color:var(--ivory);opacity:0;pointer-events:none;transition:opacity 1.6s ease,letter-spacing .8s cubic-bezier(.2,.6,.2,1);border-bottom:1px solid var(--faint)}
-#enter.ready{opacity:.9;pointer-events:auto}
-#enter:hover{letter-spacing:.56em;border-color:rgba(233,225,211,.5)}
-#err{display:none;max-width:420px;margin:28px auto 0;color:var(--dim);font-size:12px;line-height:1.7}
-
-/* ---------- hud ---------- */
-#hud{position:fixed;inset:0;pointer-events:none;z-index:10;opacity:0;transition:opacity 2.4s ease}
-#hud.on{opacity:1}
-#hud.idle .fadeable{opacity:.0}
-.fadeable{transition:opacity 1.8s ease}
-.corner{position:absolute;font-size:10.5px;letter-spacing:.16em;color:var(--dim);text-transform:uppercase}
-.tl{left:max(28px,env(safe-area-inset-left,0px));top:max(24px,env(safe-area-inset-top,0px))}
-.tr{right:max(28px,env(safe-area-inset-right,0px));top:max(24px,env(safe-area-inset-top,0px));text-align:right}
-.bl{left:max(28px,env(safe-area-inset-left,0px));bottom:max(26px,env(safe-area-inset-bottom,0px))}
-.br{right:max(28px,env(safe-area-inset-right,0px));bottom:max(26px,env(safe-area-inset-bottom,0px));display:flex;align-items:center;gap:22px;pointer-events:auto}
-.mark{color:var(--ivory);letter-spacing:.42em}
-#coords{margin-top:8px;line-height:1.9;font-variant-numeric:tabular-nums;white-space:nowrap}
-#scene{transition:opacity 1.2s ease}
-#sceneNo{font-size:10.5px;letter-spacing:.2em}
-#sceneName{display:block;font:italic 300 clamp(22px,2.6vw,30px)/1.1 var(--serif);letter-spacing:.04em;text-transform:none;color:var(--ivory);margin-top:8px}
-#nav{display:flex;gap:6px;align-items:center}
-#nav button{position:relative;width:30px;height:30px;display:grid;place-items:center}
-#nav button::before{content:"";width:16px;height:1px;background:var(--faint);transition:background .5s,width .5s}
-#nav button[aria-current=true]::before{background:var(--ivory);width:24px}
-#nav button:hover::before{background:var(--dim)}
-#nav button span{position:absolute;bottom:34px;right:0;white-space:nowrap;font-size:10px;letter-spacing:.16em;opacity:0;transform:translateY(4px);transition:.4s;color:var(--ivory);pointer-events:none}
-#nav button:hover span,#nav button:focus-visible span{opacity:.8;transform:none}
-.ctl{height:30px;min-width:30px;display:grid;place-items:center;opacity:.55;transition:opacity .4s;font-size:10.5px;letter-spacing:.16em}
-.ctl:hover{opacity:1}
-#btnAuto{position:relative;opacity:.38}
-#btnAuto[aria-pressed=true]{opacity:.95}
-#btnAuto[aria-pressed=true]::after{content:"";position:absolute;left:50%;bottom:2px;width:3px;height:3px;margin-left:-1.5px;border-radius:50%;background:var(--ivory);animation:breathe 2.4s ease-in-out infinite}
-.ctl svg{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:1.2}
-.sep{width:1px;height:14px;background:var(--faint)}
-#hint{position:absolute;left:50%;bottom:calc(max(26px,env(safe-area-inset-bottom,0px)) + 52px);transform:translateX(-50%);font-size:10px;letter-spacing:.32em;color:var(--dim);transition:opacity 2s;white-space:nowrap}
-#finale{position:fixed;left:0;right:0;top:50%;transform:translateY(-50%);text-align:center;z-index:9;pointer-events:none;padding-inline:max(5vw,16px)}
-#finale p{font:300 clamp(15px,2vw,22px)/1.6 var(--serif);letter-spacing:.38em;margin:0;color:#f6eee3;opacity:0;filter:blur(8px);transition:opacity 4s ease,filter 4s ease;text-shadow:0 0 30px rgba(0,0,0,.6)}
-#finale.on p{opacity:.92;filter:blur(0)}
-/* settings: a quiet dark slate, not a floating glass card */
-#settings{position:absolute;right:max(28px,env(safe-area-inset-right,0px));bottom:calc(max(26px,env(safe-area-inset-bottom,0px)) + 46px);width:min(340px,calc(100vw - 32px));padding:18px 18px 14px;background:#07080b;border:1px solid rgba(233,225,211,.12);pointer-events:auto;font-size:10.5px;letter-spacing:.14em;text-transform:uppercase;color:var(--dim);opacity:0;transform:translateY(6px);transition:opacity .35s ease,transform .35s ease}
-#settings.open{opacity:1;transform:none}
-.srow{display:grid;grid-template-columns:78px minmax(0,1fr) auto;align-items:center;gap:10px;min-height:36px}
-.slab{color:var(--dim)}
-.seg{display:flex;gap:2px;grid-column:2 / 4}
-.seg button{flex:1;min-height:30px;padding:0 4px;color:var(--dim);border-bottom:1px solid transparent;font-size:10px;letter-spacing:.12em;text-transform:uppercase;transition:color .3s,border-color .3s}
-.seg button:hover{color:var(--ivory)}
-.seg button[aria-checked=true]{color:var(--ivory);border-color:var(--ivory)}
-#vol{width:100%;accent-color:#e9e1d3;height:30px;cursor:pointer}
-.sval{min-width:2.2em;text-align:right;font-variant-numeric:tabular-nums;color:var(--ivory)}
-.pill{grid-column:2 / 4;justify-self:start;min-height:30px;color:var(--ivory);letter-spacing:.14em;font-size:10px;text-transform:uppercase}
-.pill:hover{opacity:.8}
-kbd{font:inherit;color:var(--ivory);border:1px solid rgba(233,225,211,.22);padding:1px 5px;margin:0 2px;letter-spacing:0;text-transform:none}
-.skeys{margin:12px 0 0;padding-top:12px;border-top:1px solid rgba(233,225,211,.08);line-height:2.1;letter-spacing:.06em;text-transform:none;font-size:10.5px}
-#toast{position:fixed;left:50%;top:max(28px,env(safe-area-inset-top,0px));transform:translateX(-50%);font-size:10.5px;letter-spacing:.28em;text-transform:uppercase;color:var(--dim);z-index:31;opacity:0;transition:opacity .8s ease;pointer-events:none;white-space:nowrap}
-#toast.on{opacity:1}
-#hud.off{display:none}
-body.nocursor,body.nocursor canvas#gl{cursor:none}
-@media (max-width:600px){
-  #hint{white-space:normal;width:calc(100vw - 48px);text-align:center;line-height:1.9}
-}
-/* narrow touch screens: scenes on one row, controls on the row beneath; title lifted clear */
-@media (pointer:coarse) and (max-width:600px){
-  .br{flex-wrap:wrap;justify-content:flex-end;width:calc(100vw - 40px);row-gap:2px!important}
-  #nav{width:100%;justify-content:flex-end}
-  .br .sep{display:none}
-  .bl{bottom:calc(max(26px,env(safe-area-inset-bottom,0px)) + 104px)!important}
-  #settings{bottom:calc(max(26px,env(safe-area-inset-bottom,0px)) + 98px)}
-}
-@media (pointer:coarse){
-  #nav button{width:44px!important;height:44px}
-  .ctl{min-width:44px;height:44px}
-  .br{gap:4px!important}
-  .seg button{min-height:40px}
-}
-/* ---------- photo mode ---------- */
-#photo{position:fixed;inset:0;z-index:12;pointer-events:none}
-.pm{position:fixed;background:rgba(2,3,5,.72);transition:all .45s cubic-bezier(.2,.6,.2,1)}
-#pframe{position:fixed;outline:1px solid rgba(233,225,211,.28);transition:all .45s cubic-bezier(.2,.6,.2,1)}
-#pframe .th{position:absolute;background:rgba(233,225,211,.13)}
-#photo.noguides #pframe .th{display:none}
-#ppanel{position:fixed;right:max(20px,env(safe-area-inset-right,0px));top:max(20px,env(safe-area-inset-top,0px));width:min(300px,38vw);min-width:250px;max-height:calc(100% - 40px);overflow-y:auto;overscroll-behavior:contain;padding:16px 18px 14px;background:#07080b;border:1px solid rgba(233,225,211,.12);pointer-events:auto;font-size:10.5px;letter-spacing:.12em;text-transform:uppercase;color:var(--dim);transition:opacity .35s ease,transform .35s ease}
-#photo.panelhidden #ppanel{opacity:0;transform:translateX(12px);pointer-events:none}
-.phead{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}
-.ptitle{color:var(--ivory);letter-spacing:.32em}
-.prow{display:grid;grid-template-columns:92px minmax(0,1fr) 44px;align-items:center;gap:8px;min-height:32px}
-.prow .seg,.prow .ptog{grid-column:2 / 4}
-.prow input[type=range]{width:100%;accent-color:#e9e1d3;height:26px;cursor:pointer}
-.prow output{text-align:right;color:var(--ivory);font-variant-numeric:tabular-nums;letter-spacing:.04em;white-space:nowrap}
-.pgap{height:8px;border-bottom:1px solid rgba(233,225,211,.07);margin-bottom:8px}
-.pnote{margin:2px 0 6px 100px;color:var(--ivory);letter-spacing:.08em;text-transform:none;font-size:10.5px;line-height:1.6}
-.ptog{display:flex;gap:16px}
-.plink{color:var(--dim);font-size:10px;letter-spacing:.14em;text-transform:uppercase;min-height:28px}
-.plink:hover,.plink[aria-pressed=true]{color:var(--ivory)}
-.plink[aria-pressed=false]{text-decoration:line-through;text-decoration-color:rgba(233,225,211,.35)}
-.pacts{display:flex;justify-content:space-between;align-items:center;margin-top:12px;padding-top:12px;border-top:1px solid rgba(233,225,211,.08)}
-#pShot,#pSave{color:#07080b;background:#e9e1d3;padding:10px 16px;font-size:10.5px;letter-spacing:.24em;text-transform:uppercase;transition:background .3s}
-#pShot:hover,#pSave:hover{background:#fff}
-#pShot kbd{color:#07080b;border-color:rgba(7,8,11,.3)}
-.pkeys{margin:12px 0 0;line-height:2.1;letter-spacing:.04em;text-transform:none;font-size:10.5px}
-#pdev{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);text-align:center;font-size:10.5px;letter-spacing:.32em;text-transform:uppercase;color:var(--ivory);pointer-events:auto}
-#pdevBar{width:220px;height:1px;background:rgba(233,225,211,.18);margin-top:14px;position:relative;overflow:hidden}
-#pdevFill{position:absolute;inset:0;transform-origin:left;transform:scaleX(0);background:var(--ivory);transition:transform .25s}
-#presult{position:fixed;inset:0;background:rgba(3,4,6,.94);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:max(24px,env(safe-area-inset-top,0px)) max(16px,env(safe-area-inset-right,0px)) max(24px,env(safe-area-inset-bottom,0px)) max(16px,env(safe-area-inset-left,0px));pointer-events:auto}
-.prwrap{max-width:min(1200px,92vw);max-height:68vh;display:flex}
-#pimg{max-width:100%;max-height:68vh;object-fit:contain;outline:1px solid rgba(233,225,211,.15)}
-#pinfo{margin:0;font-size:10.5px;letter-spacing:.14em;color:var(--dim);text-align:center;line-height:1.8;max-width:640px}
-.pacts2{display:flex;gap:24px;align-items:center}
-/* narrow portrait screens: a bottom sheet; wide-but-short screens keep the side panel, scrollable */
-@media (max-width:600px){
-  #ppanel{left:0;right:0;top:auto;bottom:0;width:auto;max-height:46vh;border-left:0;border-right:0;padding-bottom:max(14px,env(safe-area-inset-bottom,0px))}
-  #photo.panelhidden #ppanel{transform:translateY(12px)}
-  .pnote{margin-left:0}
-}
-#notice{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);font-size:10.5px;letter-spacing:.32em;color:var(--dim);z-index:30}
-#perf{position:fixed;left:12px;top:50%;transform:translateY(-50%);font:10.5px/1.7 var(--mono);color:#9fdcc0;background:rgba(0,0,0,.55);padding:10px 12px;z-index:30;white-space:pre;pointer-events:none}
-@media(max-width:600px){
-  .ititle h1{letter-spacing:.26em;margin-right:-.26em;animation-name:materializeSm}
-  .corner{font-size:9.5px}
-  #coords{display:none}
-  .br{gap:10px}
-  #nav button{width:24px}
-  #nav button::before{width:12px}
-  #nav button[aria-current=true]::before{width:18px}
-  #hint{bottom:auto;top:max(64px,env(safe-area-inset-top,0px))}
-  .bl{bottom:max(78px,env(safe-area-inset-bottom,0px))}
-}
-/* short viewports (landscape phones): keep Enter on screen */
-@media (max-height:540px){
-  .ititle h1{font-size:clamp(26px,9vh,64px)}
-  .ititle p{margin-top:10px;font-size:15px}
-  #load{margin-top:22px}
-  #enter{margin-top:18px}
-}
-#intro{overflow-y:auto;overscroll-behavior:contain}
-/* end credits: they rise over the final nebula like a film's closing titles; the universe keeps moving behind */
-#credits{position:fixed;inset:0;z-index:40;display:grid;place-items:center;padding:max(5vw,16px);text-align:center;pointer-events:none;opacity:0;transition:opacity 2s ease;
-  background:radial-gradient(62% 58% at 50% 50%,rgba(5,6,9,.74),rgba(5,6,9,.38) 62%,rgba(5,6,9,.08))}
-#credits.on{opacity:1}
-#credits .c-in{max-width:1080px;pointer-events:auto}
-#credits .c-in > *{opacity:0;transform:translateY(12px);filter:blur(7px);transition:opacity 1.8s ease,transform 2.2s cubic-bezier(.2,.7,.1,1),filter 2s ease}
-#credits.on .c-in > *{opacity:1;transform:none;filter:none}
-#credits.on .c-by{transition-delay:.7s} #credits.on .c-name{transition-delay:1.3s} #credits.on .c-links{transition-delay:2.3s} #credits.on .c-note{transition-delay:2.9s} #credits.on .c-acts{transition-delay:3.3s}
-#credits .c-mark{font:400 11px var(--mono);letter-spacing:.62em;margin:0 -.62em 44px 0;color:var(--dim)}
-#credits .c-by{font:italic 300 clamp(17px,2vw,23px)/1.4 var(--serif);color:var(--dim);margin:0}
-#credits .c-name{font:300 clamp(30px,4.8vw,76px)/1.08 var(--serif);letter-spacing:.22em;margin:16px -.22em 0 0;text-transform:uppercase;color:#f1e7da;text-shadow:0 0 42px rgba(0,0,0,.65)}
-#credits .c-links{display:flex;flex-wrap:wrap;justify-content:center;gap:12px 46px;margin-top:54px}
-#credits .c-links a{display:flex;flex-direction:column;align-items:center;gap:7px;padding:10px 4px 10px .32em;color:var(--ivory);text-decoration:none;border-bottom:1px solid var(--faint);
-  font:400 11px var(--mono);letter-spacing:.32em;text-transform:uppercase;transition:letter-spacing .8s cubic-bezier(.2,.6,.2,1),border-color .3s}
-#credits .c-links a span::after{content:"\2197";margin-left:.5em;letter-spacing:0;opacity:.55}
-#credits .c-links a small{font:italic 300 16px/1 var(--serif);letter-spacing:.02em;text-transform:none;color:var(--dim)}
-#credits .c-links a:hover,#credits .c-links a:focus-visible{letter-spacing:.42em;border-color:rgba(233,225,211,.6);outline:none}
-#credits .c-note{font:italic 300 15px/1.5 var(--serif);color:rgba(233,225,211,.4);margin:44px 0 0}
-#credits .c-acts{display:flex;flex-wrap:wrap;justify-content:center;gap:14px 34px;margin-top:30px}
-#credits .c-acts button{background:none;border:0;border-bottom:1px solid var(--faint);color:var(--ivory);font:400 11px var(--mono);letter-spacing:.36em;padding:12px 4px 10px .36em;cursor:pointer;transition:letter-spacing .8s cubic-bezier(.2,.6,.2,1),border-color .3s}
-#credits .c-acts button.later{color:var(--dim);border-color:transparent}
-#credits .c-acts button:hover,#credits .c-acts button:focus-visible{letter-spacing:.46em;border-color:rgba(233,225,211,.6);color:var(--ivory);outline:none}
-body.cred #finale{opacity:0;transition:opacity 1s}
-@media (max-width:560px){ #credits .c-name{letter-spacing:.14em;margin-right:-.14em} #credits .c-links{gap:6px 26px;margin-top:40px} #credits .c-mark{margin-bottom:30px} }
-@media (prefers-reduced-motion:reduce){ #credits .c-in > *{transform:none;filter:none;transition:opacity .6s ease} #credits.on .c-in > *{transition-delay:0s!important} }
-@media (prefers-reduced-motion:reduce){
-  #ember,.ititle h1,.ititle p,#load{animation-duration:.01s;animation-delay:0s}
-}
-</style>
-
-<canvas id="gl" aria-label="Afterlight — an explorable deep-space environment"></canvas>
-
-<section id="intro" aria-live="polite">
-  <div id="ember"></div>
-  <div class="ititle">
-    <h1>AFTERLIGHT</h1>
-    <p>Somewhere beyond the known universe.</p>
-    <div id="load" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
-      <div id="loadbar"><div id="loadfill"></div></div>
-      <div id="loadtxt"><span id="loadtask">Waking systems</span><span id="loadpct">000%</span></div>
-    </div>
-    <button id="enter" type="button">ENTER THE UNKNOWN</button>
-    <div id="err"></div>
-  </div>
-</section>
-
-<div id="hud">
-  <div class="corner tl fadeable">
-    <div class="mark">AFTERLIGHT</div>
-    <div id="coords">RA 00h 00m 00s<br>DEC +00° 00′<br>0 LY FROM ORIGIN</div>
-  </div>
-  <div class="corner bl" id="scene" aria-live="polite">
-    <span id="sceneNo">02 / 07</span>
-    <span id="sceneName">The Drift</span>
-  </div>
-  <div class="corner br fadeable">
-    <nav id="nav" aria-label="Environments"></nav>
-    <span class="sep"></span>
-    <button class="ctl" id="btnCred" title="Credits (I)" aria-haspopup="dialog" aria-controls="credits" aria-expanded="false">CREDITS</button>
-    <button class="ctl" id="btnAuto" title="Cinematic autopilot, paced to the soundtrack (A)" aria-pressed="false">AUTO</button>
-    <button class="ctl" id="btnPhoto" title="Photo mode (C)" aria-label="Photo mode"><svg viewBox="0 0 16 16"><path d="M1.5 5.5h3l1.2-2h4.6l1.2 2h3v8h-13z"/><circle cx="8" cy="9.2" r="2.4"/></svg></button>
-    <button class="ctl" id="btnSet" title="Settings (S)" aria-label="Settings" aria-haspopup="dialog" aria-expanded="false" aria-controls="settings"><svg viewBox="0 0 16 16"><path d="M2 4.5h7M12 4.5h2M2 11.5h2M7 11.5h7"/><circle cx="10.5" cy="4.5" r="1.5"/><circle cx="5.5" cy="11.5" r="1.5"/></svg></button>
-    <button class="ctl" id="btnSound" title="Sound (M)" aria-pressed="false"></button>
-    <button class="ctl" id="btnFs" title="Fullscreen (F)"><svg viewBox="0 0 16 16"><path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4"/></svg></button>
-  </div>
-  <div id="hint">SCROLL TO DRIFT · DRAG TO LOOK</div>
-  <div id="settings" role="dialog" aria-label="Settings" hidden>
-    <div class="srow"><span class="slab" id="lq">Graphics</span>
-      <div class="seg" role="radiogroup" aria-labelledby="lq" id="segQ">
-        <button type="button" role="radio" data-v="auto">Auto</button><button type="button" role="radio" data-v="low">Low</button><button type="button" role="radio" data-v="medium">Med</button><button type="button" role="radio" data-v="high">High</button>
-      </div></div>
-    <div class="srow"><span class="slab" id="lm">Motion</span>
-      <div class="seg" role="radiogroup" aria-labelledby="lm" id="segM">
-        <button type="button" role="radio" data-v="system">System</button><button type="button" role="radio" data-v="full">Full</button><button type="button" role="radio" data-v="reduced">Reduced</button>
-      </div></div>
-    <div class="srow"><label class="slab" for="vol">Volume</label><input type="range" id="vol" min="0" max="100" step="1" value="90"><span id="volv" class="sval">90</span></div>
-    <div class="srow"><span class="slab">Interface</span><button type="button" class="pill" id="btnHide">Hide <kbd>H</kbd></button></div>
-    <p class="skeys"><kbd>←</kbd><kbd>→</kbd> scenes&nbsp;&nbsp;<kbd>1</kbd>–<kbd>6</kbd> jump&nbsp;&nbsp;<kbd>Space</kbd> cinematic&nbsp;&nbsp;<kbd>M</kbd> mute&nbsp;&nbsp;<kbd>F</kbd> fullscreen&nbsp;&nbsp;<kbd>H</kbd> hide&nbsp;&nbsp;<kbd>C</kbd> photo mode</p>
-  </div>
-</div>
-<div id="photo" hidden>
-  <div id="pmask" aria-hidden="true"><i class="pm" id="pmT"></i><i class="pm" id="pmB"></i><i class="pm" id="pmL"></i><i class="pm" id="pmR"></i>
-    <div id="pframe"><i class="th" style="left:33.333%;top:0;bottom:0;width:1px"></i><i class="th" style="left:66.667%;top:0;bottom:0;width:1px"></i><i class="th" style="top:33.333%;left:0;right:0;height:1px"></i><i class="th" style="top:66.667%;left:0;right:0;height:1px"></i></div></div>
-  <aside id="ppanel" role="dialog" aria-label="Photo mode">
-    <div class="phead"><span class="ptitle">Photo mode</span><button type="button" id="pClose" class="plink">Exit <kbd>Esc</kbd></button></div>
-    <div class="prow"><span class="plab" id="lfr">Frame</span><div class="seg" role="radiogroup" aria-labelledby="lfr" id="segA"><button type="button" role="radio" data-v="16:9">16:9</button><button type="button" role="radio" data-v="21:9">21:9</button><button type="button" role="radio" data-v="1:1">1:1</button></div></div>
-    <div class="prow"><label class="plab" for="pFov">Field of view</label><input type="range" id="pFov" min="15" max="100" step="1"><output id="oFov"></output></div>
-    <div class="prow"><label class="plab" for="pRoll">Roll</label><input type="range" id="pRoll" min="-30" max="30" step="0.5"><output id="oRoll"></output></div>
-    <div class="pgap"></div>
-    <div class="prow"><label class="plab" for="pEv">Exposure</label><input type="range" id="pEv" min="-2" max="2" step="0.05"><output id="oEv"></output></div>
-    <div class="prow"><label class="plab" for="pCon">Contrast</label><input type="range" id="pCon" min="60" max="150" step="1"><output id="oCon"></output></div>
-    <div class="prow"><label class="plab" for="pSat">Saturation</label><input type="range" id="pSat" min="0" max="170" step="1"><output id="oSat"></output></div>
-    <div class="prow"><label class="plab" for="pTemp">Temperature</label><input type="range" id="pTemp" min="-100" max="100" step="1"><output id="oTemp"></output></div>
-    <div class="prow"><label class="plab" for="pVig">Vignette</label><input type="range" id="pVig" min="0" max="130" step="1"><output id="oVig"></output></div>
-    <div class="prow"><label class="plab" for="pGrain">Grain</label><input type="range" id="pGrain" min="0" max="250" step="5"><output id="oGrain"></output></div>
-    <div class="pgap"></div>
-    <div class="prow"><span class="plab" id="lres">Resolution</span><div class="seg" role="radiogroup" aria-labelledby="lres" id="segR"><button type="button" role="radio" data-v="screen">Screen</button><button type="button" role="radio" data-v="2x">2×</button><button type="button" role="radio" data-v="hi">3840</button></div></div>
-    <p class="pnote" id="pRes"></p>
-    <div class="prow"><span class="plab">Overlay</span><div class="ptog"><button type="button" class="plink" id="pWm" aria-pressed="true">Watermark</button><button type="button" class="plink" id="pGd" aria-pressed="true">Guides</button></div></div>
-    <div class="pacts"><button type="button" class="plink" id="pReset">Reset</button><button type="button" id="pShot">Capture <kbd>Enter</kbd></button></div>
-    <p class="pkeys"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> move · <kbd>Q</kbd><kbd>E</kbd> down/up · <kbd>Shift</kbd> faster · drag to look · scroll to zoom · <kbd>H</kbd> hide panel</p>
-  </aside>
-  <div id="pdev" hidden role="status"><span id="pdevTxt">Developing</span><div id="pdevBar"><i id="pdevFill"></i></div></div>
-  <div id="presult" role="dialog" aria-label="Captured photograph" hidden>
-    <div class="prwrap"><img id="pimg" alt="The captured photograph"></div>
-    <p id="pinfo"></p>
-    <div class="pacts2"><button type="button" id="pSave">Save PNG</button><button type="button" class="plink" id="pDiscard">Back to the camera</button></div>
-  </div>
-</div>
-<div id="finale"><p>THE UNIVERSE IS FAR MORE BEAUTIFUL THAN WE IMAGINED.</p></div>
-<div id="credits" hidden role="dialog" aria-labelledby="crName" aria-describedby="crBy">
-  <div class="c-in">
-    <p class="c-mark" aria-hidden="true">AFTERLIGHT</p>
-    <p class="c-by" id="crBy">Conceived, designed &amp; built by</p>
-    <h2 class="c-name" id="crName"></h2>
-    <nav class="c-links" id="crLinks" aria-label="Find the creator online"></nav>
-    <p class="c-note">Every nebula here is procedural, rendered live in your browser.</p>
-    <div class="c-acts"><button id="crAgain" type="button">WATCH AGAIN</button><button class="later" id="crStay" type="button">KEEP EXPLORING</button></div>
-  </div>
-</div>
-<div id="perf" hidden></div>
-<div id="toast" role="status" aria-live="polite"></div>
-<div id="notice" hidden role="status">RESTORING THE DISPLAY</div>
-
-<script>
 {
-'use strict';
 /* =====================================================================
    AFTERLIGHT — WebGL2 cinematic deep-space engine
    Pipeline per frame:
@@ -494,976 +204,28 @@ function detectQuality() {
 }
 
 /* ---------------- shaders ---------------- */
-const VS_FS = `#version 300 es
-out vec2 vUv;
-void main(){ vec2 p=vec2((gl_VertexID<<1)&2, gl_VertexID&2); vUv=p; gl_Position=vec4(p*2.0-1.0,0.0,1.0); }`;
+/* shader text: the two placeholders in the .glsl files are filled in exactly as the original
+   template literals did: ${GLSL_COMMON} with the shared chunk, then ${SEG} with the path segment length.
+   Line endings are normalised, so a Windows checkout with CRLF compiles identical shader text. */
+const glsl = (text, common = '') => text.replace(/\r\n?/g, '\n')
+  .split('${GLSL_COMMON}').join(common)
+  .split('${SEG}').join(String(SEG));
+const VS_FS = glsl(VS_FS_SRC);
 
-const GLSL_COMMON = `
-const mat3 ROT = mat3(0.00,0.80,0.60,-0.80,0.36,-0.48,-0.60,-0.48,0.64);
-vec2 pathXY(float z){ float s=-z/${SEG}.0; return vec2(18.0*sin(s*1.1), 6.0*sin(s*0.7+0.5)); }
-`;
+const GLSL_COMMON = glsl(GLSL_COMMON_SRC);
 
-const FS_NEBULA = `#version 300 es
-precision highp float; precision highp sampler3D;
-in vec2 vUv; layout(location=0) out vec4 o; layout(location=1) out vec4 oD;
-uniform sampler3D uNoise;
-uniform float uFogDist;
-uniform float uWhite;   // 1: white-noise ray jitter (photo capture), 0: interleaved gradient noise (live)
-// PCG-style integer hash: exact at any resolution (no float precision loss at 4K coordinates)
-float hashU(uvec3 v){
-  v=v*1664525u+1013904223u; v.x+=v.y*v.z; v.y+=v.z*v.x; v.z+=v.x*v.y;
-  v^=v>>16u; v.x+=v.y*v.z; v.y+=v.z*v.x; v.z+=v.x*v.y;
-  return float(v.x&0x00ffffffu)/16777216.0;
-}
+const FS_NEBULA = glsl(FS_NEBULA_SRC, GLSL_COMMON);
 
-uniform float uTime, uFar, uShadow, uBgAmt, uAccentAmt, uMarble, uHist, uFrame, uDark;
-uniform mat3 uPrevRot; uniform vec3 uPrevCam; uniform vec2 uPrevTan; uniform float uReproj;   // last frame's camera (history reprojection)
-uniform sampler2D uPrev, uPrevD;
-uniform int uSteps, uOct;
-uniform vec3 uCam; uniform mat3 uRot; uniform vec2 uTan;
-uniform vec3 uG0,uG1,uG2,uG3,uAccent,uHot,uHaze,uBg;
-uniform vec3 uH0,uH1,uH2,uH3,uAccent2,uHot2; uniform float uAccentAmt2;
-uniform vec3 uPal; // x: camera path s, y: spatial weight, z: env index i0
-uniform vec4 uA,uB,uC,uD;
-uniform vec3 uLP0,uLC0,uLP1,uLC1; uniform vec4 uLX0,uLX1;
-uniform vec4 uBeam0,uBeam1; // pulsar beam axis (xyz) + strength (w)
-uniform vec3 uKey;        // key light: the two light slots blended by weight (slot-independent)
-uniform vec3 uOff;       // noise-domain offset per environment
-uniform vec4 uPlanet; uniform float uDbg;
-${GLSL_COMMON}
-vec3 grad4(vec3 a,vec3 b,vec3 c,vec3 d,float x){
-  x=clamp(x,0.0,1.0)*3.0;
-  vec3 r=mix(a,b,clamp(x,0.0,1.0));
-  r=mix(r,c,clamp(x-1.0,0.0,1.0));
-  return mix(r,d,clamp(x-2.0,0.0,1.0));
-}
-// palette blend: by camera when parked, by world position while in transit
-float palMix(vec3 p){
-  float sp=-p.z/${SEG}.0;
-  float e=uPal.x+(sp-uPal.x)*uPal.y-uPal.z;
-  return smoothstep(0.22,0.78,e);
-}
-vec3 gradAt(float x,float pm){ return mix(grad4(uG0,uG1,uG2,uG3,x),grad4(uH0,uH1,uH2,uH3,x),pm); }
-vec3 grad(float x){ return gradAt(x,0.0); }
-float fbm(vec3 p,int oct){
-  float a=0.5,s=0.0,n=0.0;
-  for(int i=0;i<6;i++){ if(i>=oct) break; s+=a*texture(uNoise,p).r; n+=a; p=ROT*p*2.03+0.131; a*=0.52; }
-  return s/n;
-}
-// Density field. Two nested domain warps give marbled, swirling formations;
-// ridged blend gives filaments; a low-frequency mask carves walls and voids;
-// a cavity keeps the camera's flight path open for foreground separation.
-float field(vec3 p,int oct,bool full,out float n,out float cIdx,out float acc,out float dark){
-  vec3 q=(p+uOff)*uA.x; q.y*=uC.x;
-  float t=uTime*uD.w;
-  vec4 w=texture(uNoise,q*0.27+vec3(0.0,t*0.5,t*0.31));
-  // empty-space skip: if even generous detail can't lift this point over the threshold,
-  // skip the remaining lookups (the large-scale term alone decides most of space)
-  float cav=length(p-uCam);
-  float clear=(1.0-smoothstep(uB.w*0.45,uB.w*1.25,cav))*0.85;
-  // the planet has swept a clearing in the gas around itself: gas frames it rather than veils it
-  if(uPlanet.w>0.0){ float pd=length(p-uPlanet.xyz); clear=max(clear,(1.0-smoothstep(uPlanet.w*1.25,uPlanet.w*2.6,pd))*0.95); }
-  float base=0.5+(w.r-0.5)*uD.z*2.2-clear;
-  if(base+0.42<uA.z){ n=0.0; cIdx=0.0; acc=0.0; dark=0.0; return 0.0; }
-  q+=(w.gba-0.5)*uB.x;
-  vec4 w2=vec4(0.5);
-  if(full){
-    w2=texture(uNoise,q*0.83+vec3(t*0.7,-t*0.4,3.1)); q+=(w2.gba-0.5)*uB.y;
-  }
-  n=fbm(q,oct);
-  // ridged variant → filaments; contrast-stretched because fbm clusters near 0.5
-  float r=1.0-abs(n*2.0-1.0);
-  float detail=mix((n-0.5)*2.4,(r*r*r-0.35)*1.8,uB.z);
-  // large-scale structure decides WHERE gas exists (walls vs. voids);
-  // detail only carves its edges — gives opaque cores against real darkness
-  float d=base+detail*0.55;
-  float flow=sin(dot(q,vec3(2.1,1.3,1.7))*13.0+n*8.0+w2.r*6.0);
-  cIdx=clamp(w2.r*0.55+w.a*0.45+(n-0.5)*0.9+flow*uMarble*0.16,0.0,1.0);
-  acc=w.a;
-  dark=smoothstep(0.52,0.72,w2.b)*smoothstep(0.35,0.6,n);
-  return smoothstep(uA.z,uA.z+uA.w,d)*uA.y;
-}
-void main(){
-  vec2 uv=vUv*2.0-1.0;
-  vec3 rd=normalize(uRot*vec3(uv.x*uTan.x,uv.y*uTan.y,-1.0));
-  vec3 ro=uCam;
-  float tEnd=uFar;
-  bool hitBody=false;
-  if(uPlanet.w>0.0){ vec3 oc=ro-uPlanet.xyz; float b=dot(oc,rd); float c=dot(oc,oc)-uPlanet.w*uPlanet.w; float h=b*b-c; if(h>0.0){ float th=-b-sqrt(h); if(th>0.0 && th<tEnd){ tEnd=th; hitBody=true; } } }
-  // interleaved-gradient jitter hides the banding of a low step count
-  // interleaved gradient noise, offset per frame along the R2 sequence → history converges
-  vec2 jp=gl_FragCoord.xy+uFrame*vec2(5.588238,5.588238*1.3247);
-  float jit=uWhite>0.5 ? hashU(uvec3(uvec2(gl_FragCoord.xy),uint(uFrame)))
-                       : fract(52.9829189*fract(dot(jp,vec2(0.06711056,0.00583715))));
-  const float NEAR=0.6;
-  float lr=log(uFar/NEAR), N=float(uSteps);
-  vec3 acc=vec3(0.0); float T=1.0; float dS=0.0, dW=0.0;
-  float pulseR=mod(uTime*9.0,140.0);
-  for(int i=0;i<128;i++){
-    if(i>=uSteps) break;
-    float t0=NEAR*exp(lr*(float(i)+jit)/N);
-    if(t0>tEnd) break;
-    float t1=min(NEAR*exp(lr*(float(i)+1.0+jit)/N),tEnd);
-    float dt=t1-t0;
-    vec3 p=ro+rd*(t0+dt*0.5);
-    vec3 v0=uLP0-p; float d0=dot(v0,v0); float a0=uLX0.x*uLX0.x/(uLX0.x*uLX0.x+d0);
-    vec3 v1=uLP1-p; float d1=dot(v1,v1); float a1=uLX1.x*uLX1.x/(uLX1.x*uLX1.x+d1);
-    // thin interstellar haze — carries the volumetric light shafts
-    float r0=uLX0.x*0.32, r1=uLX1.x*0.32;
-    vec3 inscat=uLC0*uLX0.y*r0*r0/(r0*r0+d0)+uLC1*uLX1.y*r1*r1/(r1*r1+d1);
-    // pulsar: two narrow lighthouse beams sweeping through gas and haze
-    vec3 beamL=vec3(0.0);
-    if(uBeam0.w>0.0){ float cb=abs(dot(-v0*inversesqrt(d0),uBeam0.xyz)); float R2=uLX0.x*uLX0.x*16.0;
-      beamL+=uLC0*(pow(cb,160.0)+pow(cb,22.0)*0.035)*uBeam0.w*R2/(R2+d0)*(1.0-0.9*pow(abs(dot(rd,uBeam0.xyz)),6.0)); }
-    if(uBeam1.w>0.0){ float cb=abs(dot(-v1*inversesqrt(d1),uBeam1.xyz)); float R2=uLX1.x*uLX1.x*16.0;
-      beamL+=uLC1*(pow(cb,160.0)+pow(cb,22.0)*0.035)*uBeam1.w*R2/(R2+d1)*(1.0-0.9*pow(abs(dot(rd,uBeam1.xyz)),6.0)); }
-    inscat+=beamL*1.4;
-    acc+=T*dt*uC.w*(uHaze*0.6+inscat);
-    T*=exp(-dt*uC.w*0.5);
-    float n,ci,am,dk;
-    float dens=field(p,uOct,true,n,ci,am,dk);
-    if(dens>0.003){
-      vec3 kv=uKey-p; float kd2=dot(kv,kv);
-      float sh0=exp(-dens*1.6); // free self-occlusion fallback (LOW tier)
-      if(uShadow>0.5){ float n2,c2,a2,k2; float occ=field(p+kv*inversesqrt(kd2)*6.0,2,false,n2,c2,a2,k2); sh0=exp(-occ*2.2); }
-      float rad=1.0-clamp(sqrt(kd2)/uD.y,0.0,1.0);
-      float pm=palMix(p);
-      vec3 base=gradAt(mix(ci,rad,uD.x),pm);
-      base=mix(base,mix(uAccent,uAccent2,pm),smoothstep(0.69,0.75,am)*mix(uAccentAmt,uAccentAmt2,pm)*smoothstep(0.3,0.6,n));
-      float hot=smoothstep(0.56,0.92,n);
-      vec3 lit=(uLC0*a0+uLC1*a1)*sh0+beamL*0.8;   // both lights shadowed alike
-      // emission + directional light; dark-nebula regions absorb but barely glow
-      vec3 hc=mix(uHot,uHot2,pm);
-      vec3 Ls=base*(uC.y+2.6*lit)+hc*(lit*0.6+uC.y*0.3)*hot*hot;
-      Ls*=mix(1.0,0.06,dk*uDark);
-      dens*=1.0+dk*uDark*0.8;
-      // light echo: an expanding shell of starlight illuminating the gas it crosses
-      float e0=exp(-pow((sqrt(d0)-pulseR)/3.5,2.0)), e1=exp(-pow((sqrt(d1)-pulseR)/3.5,2.0));
-      Ls+=hc*(uLX0.z*e0+uLX1.z*e1)*(1.0-pulseR/140.0)*3.0;
-      // atmospheric perspective: distant gas loses contrast and sinks into the haze tone
-      float tt=t0+dt*0.5;
-      Ls=mix(uHaze*0.35+uBg,Ls,exp(-tt/uFogDist));
-      float a=1.0-exp(-dens*dt*uC.z);
-      acc+=T*a*Ls;
-      dS+=T*a*tt; dW+=T*a;        // where along the ray this pixel's gas light comes from
-      T*=1.0-a;
-      if(T<0.015) break;
-    }
-  }
-  // far field: faint nebulosity beyond the march distance gives an infinite backdrop
-  float bn=texture(uNoise,rd*0.62+vec3(7.3,1.1,2.9)).r;
-  float bn2=texture(uNoise,rd*1.9+vec3(1.0,5.0,3.0)).r;
-  float bm=smoothstep(0.35,1.0,bn*0.6+bn2*0.4);
-  vec3 bg=uBg+grad(bn2*0.55)*bm*bm*uBgAmt*0.22;
-  if(!hitBody) acc+=T*bg;   // the far backdrop lies behind the planet
-  o=vec4(acc,T);
-  float gd=dW>1e-4 ? dS/dW : uFar;
-  oD=vec4(dW>1e-4 ? gd/uFar : 1.0, dW, 0.0, 1.0);   // normalised depth of the gas, its coverage
-  if(uHist>0.0){
-    if(uReproj>0.5){
-      // temporal accumulation that survives camera motion: find where this pixel's gas was on screen
-      // last frame (empty sky reprojects by direction alone), then reject history that was occluded,
-      // off screen, or wildly brighter than what we see now
-      bool far=gd>uFar*0.98; vec3 X=ro+rd*gd;
-      vec3 lp=transpose(uPrevRot)*(far ? rd : X-uPrevCam);
-      float w=uHist; vec2 puv=vUv;
-      if(lp.z<-1e-4) puv=(lp.xy/(-lp.z))/uPrevTan*0.5+0.5; else w=0.0;
-      w*=step(0.0,puv.x)*step(puv.x,1.0)*step(0.0,puv.y)*step(puv.y,1.0);
-      vec4 pD=texture(uPrevD,puv), ph=texture(uPrev,puv);
-      if(!far && pD.x<0.98){ float ex=length(X-uPrevCam); w*=1.0-smoothstep(0.12,0.4,abs(pD.x*uFar-ex)/max(ex,1.0)); }
-      float lc=dot(acc,vec3(0.3,0.5,0.2)), lh=dot(ph.rgb,vec3(0.3,0.5,0.2));
-      w*=1.0-0.6*smoothstep(1.8,4.0,(lh+0.01)/(lc+0.01));
-      o=mix(o,ph,w); oD=mix(oD,pD,w);
-    } else { o=mix(o,texture(uPrev,vUv),uHist); oD=mix(oD,texture(uPrevD,vUv),uHist); }
-  }
-  if(uDbg>0.5) o=vec4(vec3(1.0-T),T);
-}`;
+const FS_BRIGHT = glsl(FS_BRIGHT_SRC);
+const FS_BLUR = glsl(FS_BLUR_SRC);
 
-const FS_BRIGHT = `#version 300 es
-precision highp float; in vec2 vUv; out vec4 o;
-uniform sampler2D uSrc, uSrcD; uniform vec2 uTexel;
-void main(){
-  vec3 c=vec3(0.0);
-  // the gas depth rides along in alpha: the bloom blur turns it into a smooth depth field for free
-  float d=0.25*(texture(uSrcD,vUv+uTexel*vec2(-1,-1)).r+texture(uSrcD,vUv+uTexel*vec2(1,-1)).r+texture(uSrcD,vUv+uTexel*vec2(-1,1)).r+texture(uSrcD,vUv+uTexel*vec2(1,1)).r);
-  c+=texture(uSrc,vUv+uTexel*vec2(-1,-1)).rgb; c+=texture(uSrc,vUv+uTexel*vec2(1,-1)).rgb;
-  c+=texture(uSrc,vUv+uTexel*vec2(-1,1)).rgb;  c+=texture(uSrc,vUv+uTexel*vec2(1,1)).rgb;
-  c*=0.25;
-  float l=dot(c,vec3(0.2126,0.7152,0.0722));
-  float k=smoothstep(0.35,1.6,l);
-  o=vec4(c*k,d);
-}`;
-const FS_BLUR = `#version 300 es
-precision highp float; in vec2 vUv; out vec4 o;
-uniform sampler2D uSrc; uniform vec2 uDir;
-void main(){
-  vec4 c=texture(uSrc,vUv)*0.2270270;
-  c+=(texture(uSrc,vUv+uDir*1.3846154)+texture(uSrc,vUv-uDir*1.3846154))*0.3162162;
-  c+=(texture(uSrc,vUv+uDir*3.2307692)+texture(uSrc,vUv-uDir*3.2307692))*0.0702703;
-  o=c;
-}`;
+const FS_COMPOSITE = glsl(FS_COMPOSITE_SRC, GLSL_COMMON);
 
-const FS_COMPOSITE = `#version 300 es
-precision highp float; precision highp sampler3D;
-in vec2 vUv; out vec4 o;
-uniform sampler2D uNeb,uBloom,uNebD; uniform sampler3D uNoise; uniform float uFlatD;
-uniform vec2 uRes,uNebTexel;
-uniform float uTime,uExposure,uBloomAmt,uSat,uGrain,uFade;
-uniform vec3 uLift;
-uniform vec4 uGrade;   // photo grading: exposure multiplier, contrast, saturation, temperature
-uniform vec2 uLook;    // x: vignette strength, y: grain multiplier
-uniform vec3 uCam; uniform mat3 uRot; uniform vec2 uTan;
-uniform vec3 uLP0,uLC0,uLP1,uLC1; uniform vec4 uLX0,uLX1;
-uniform vec4 uPlanet; uniform vec3 uPlanetLP,uPlanetLC; uniform float uPlanetVis, uPlanetFog, uMarchFar;
-uniform float uShipVis, uAstroVis;
-uniform vec4 uShip; uniform float uShipK; uniform mat3 uShipRot; uniform float uRing; uniform vec3 uShipRim;
-uniform vec4 uAstro; uniform float uAstroK; uniform mat3 uAstroRot; uniform vec3 uAstroRim,uAstroKey;
-uniform vec4 uMA,uMB;
-uniform vec3 uHaze; uniform float uDbg;
-uniform vec4 uDet; uniform vec3 uDetTint; uniform vec3 uOff;
-uniform vec4 uAudio;  // x: glow (bass), y: light (mid), z: motes (treble)
-uniform vec4 uSwirl;  // marbled flow: amount, world scale, warp strength, filament density
-uniform vec3 uSwirlTint;
-uniform vec4 uSky;    // dense faint starfield: tint (rgb), amount
-uniform vec4 uGal[8];  // 4 galaxies: [dir.xyz, size] and [axis.xyz, axis ratio]
-uniform vec4 uLens;   // xy: core on screen (uv), z: Einstein radius (screen heights), w: strength
-uniform vec3 uGain;   // highlight tint (split-toning)
-${GLSL_COMMON}
-float hash(vec2 p){ p=fract(p*vec2(443.897,441.423)); p+=dot(p,p.yx+19.19); return fract((p.x+p.y)*p.x); }
-// PCG-style integer hash: exact at any resolution (no float precision loss at 4K coordinates)
-float hashU(uvec3 v){
-  v=v*1664525u+1013904223u; v.x+=v.y*v.z; v.y+=v.z*v.x; v.z+=v.x*v.y;
-  v^=v>>16u; v.x+=v.y*v.z; v.y+=v.z*v.x; v.z+=v.x*v.y;
-  return float(v.x&0x00ffffffu)/16777216.0;
-}
-uniform float uSeed;
-float sdBox(vec3 p,vec3 b){ vec3 q=abs(p)-b; return length(max(q,0.0))+min(max(q.x,max(q.y,q.z)),0.0); }
-float sdCyl(vec3 p,float r,float h){ vec2 d=abs(vec2(length(p.xy),p.z))-vec2(r,h); return min(max(d.x,d.y),0.0)+length(max(d,0.0)); }
-float sdCap(vec3 p,vec3 a,vec3 b,float r){ vec3 pa=p-a,ba=b-a; float h=clamp(dot(pa,ba)/dot(ba,ba),0.0,1.0); return length(pa-ba*h)-r; }
-// ======================= MODELS: survey vessel AF-07 and EVA suits =======================
-// Signed-distance models with per-part materials. Each part group is culled by its own
-// bounding box; fine parts (bracing, antennas, fingers, fabric folds) are evaluated only when
-// the model is large enough on screen to resolve them (uObjLod).
-#define M_FABRIC 1.0
-#define M_SHELL 2.0
-#define M_METAL 3.0
-#define M_RUBBER 4.0
-#define M_VISOR 5.0
-#define M_ACCENT 6.0
-#define M_COMPOSITE 7.0
-#define M_LED 8.0
-#define M_HULL 9.0
-#define M_MLI 10.0
-#define M_RADIATOR 11.0
-#define M_GLASS 12.0
-#define M_NOZZLE 13.0
-#define M_TRUSS 14.0
-#define M_TILE 15.0
-#define M_LAMP 16.0
-#define M_PIPE 17.0
-#define M_RING 18.0
-#define M_LEDAMBER 19.0
-const float TAU=6.2831853, PI=3.14159265;
-uniform vec3 uJA[12], uJB[12];   // suit joints in body space (shoulder, elbow, wrist ×2, hip, knee, ankle ×2)
-uniform vec4 uObjLod;            // 1 = full detail: x ship, y free astronaut, z EVA astronaut
-uniform vec4 uEva; uniform float uEvaK; uniform mat3 uEvaRot; uniform float uEvaVis;
-uniform vec3 uEnvLo, uEnvHi, uEnvAcc;   // scene chroma for reflections (intensity comes from the gas around)
+const VS_STARS = glsl(VS_STARS_SRC);
+const FS_STARS = glsl(FS_STARS_SRC);
 
-float sdRBox(vec3 p,vec3 b,float r){ return sdBox(p,b-r)-r; }
-float smin(float a,float b,float k){ float h=clamp(0.5+0.5*(b-a)/k,0.0,1.0); return mix(b,a,h)-k*h*(1.0-h); }
-void U(inout vec2 r,float d,float m){ if(d<r.x) r=vec2(d,m); }
-float sdRCylZ(vec3 p,float r,float h,float b){ vec2 d=vec2(length(p.xy)-r+b,abs(p.z)-h+b); return min(max(d.x,d.y),0.0)+length(max(d,0.0))-b; }
-float sdRCylY(vec3 p,float r,float h,float b){ return sdRCylZ(p.xzy,r,h,b); }
-float sdEll(vec3 p,vec3 r){ float k0=length(p/r), k1=length(p/(r*r)); return k0*(k0-1.0)/max(k1,1e-6); }
-float sdTorusAx(vec3 q,vec3 ax,float R,float r){ float h=dot(q,ax); return length(vec2(length(q-ax*h)-R,h))-r; }
-float sdSeg2(vec2 p,vec2 a,vec2 b){ vec2 pa=p-a,ba=b-a; float h=clamp(dot(pa,ba)/dot(ba,ba),0.0,1.0); return length(pa-ba*h); }
-float sdConeZ(vec3 p,float h,float r1,float r2){ // capped cone along z: radius r1 at z=-h, r2 at z=+h
-  vec2 q=vec2(length(p.xy),p.z), k1=vec2(r2,h), k2=vec2(r2-r1,2.0*h);
-  vec2 ca=vec2(q.x-min(q.x,(q.y<0.0)?r1:r2),abs(q.y)-h);
-  vec2 cb=q-k1+k2*clamp(dot(k1-q,k2)/dot(k2,k2),0.0,1.0);
-  float s=(cb.x<0.0&&ca.y<0.0)?-1.0:1.0; return s*sqrt(min(dot(ca,ca),dot(cb,cb))); }
-// tapered limb segment; returns (distance, position along the segment). Fabric gathers into folds
-// near the joints, the way a pressurised suit bunches at elbows and knees.
-vec2 limb(vec3 p,vec3 a,vec3 b,float ra,float rb,float folds){
-  vec3 ba=b-a, pa=p-a; float L2=dot(ba,ba), h=clamp(dot(pa,ba)/L2,0.0,1.0);
-  float d=length(pa-ba*h)-mix(ra,rb,h);
-  if(folds>0.0){ float L=sqrt(L2), bunch=smoothstep(0.55,1.0,h)+0.5*smoothstep(0.3,0.0,h);
-    d-=folds*(0.5+0.5*sin(h*L*48.0))*(0.3+bunch); }
-  return vec2(d,h);
-}
-
-// ------------------------------------------------------------------ survey vessel AF-07
-// Local units; bow toward +z. About 8 units long (≈53 m beside a 1.8 m astronaut).
-vec2 shipMap(vec3 p,bool fine){
-  vec2 r=vec2(1e9,0.0);
-  // pressure hull + observation module with a band of recessed, framed windows
-  if(sdBox(p-vec3(0.0,0.0,2.6),vec3(0.9,0.9,1.55))<r.x){
-    float hull=sdRCylZ(p-vec3(0.0,0.0,2.05),0.62,0.88,0.14);
-    vec3 q=p-vec3(0.0,0.02,3.25);
-    float bulb=sdEll(q,vec3(0.66,0.60,0.80));
-    float d=smin(hull,bulb,0.12);
-    float len=max(length(q),1e-4), lat=asin(clamp(q.y/len,-1.0,1.0)), lon=atan(q.x,q.z);
-    float pane=max(max(abs(lat-0.2)-0.15,abs(fract(lon/0.4+0.5)-0.5)*0.4-0.15),abs(lon)-1.2)*0.66;
-    d=max(d,-max(pane,-bulb-0.045));                      // windows sit 4.5 cm behind their frames
-    U(r,d,(pane<0.0&&bulb<-0.015)?M_GLASS:M_HULL);
-    U(r,sdRCylY(p-vec3(0.0,0.64,2.45),0.15,0.05,0.015),M_METAL);        // docking port
-    U(r,sdRCylZ(p-vec3(0.0,0.0,1.2),0.665,0.07,0.02),M_TILE);           // thermal band at the truss joint
-    if(fine){
-      vec3 rq=vec3(abs(p.x),abs(p.y),p.z-2.8);
-      U(r,sdRBox(rq-vec3(0.43,0.43,0.0),vec3(0.06,0.06,0.07),0.015),M_COMPOSITE);   // RCS quads
-      U(r,sdCap(p,vec3(0.0,-0.5,3.05),vec3(0.0,-0.92,3.42),0.035),M_TRUSS);        // sensor boom
-      U(r,length(p-vec3(0.0,-0.98,3.48))-0.1,M_COMPOSITE);                          // instrument head
-      U(r,length(p-vec3(0.0,-0.98,3.585))-0.035,M_GLASS);                           // its aperture
-      U(r,sdCap(p,vec3(0.18,0.52,3.35),vec3(0.3,1.12,3.62),0.009),M_METAL);          // whip antennas
-      U(r,sdCap(p,vec3(-0.18,0.52,3.35),vec3(-0.28,0.98,3.78),0.009),M_METAL);
-      U(r,length(p-vec3(0.0,0.645,3.3))-0.025,M_LED);                               // bow beacon housing
-      // tether from the docking-port anchor to the EVA suit's waist, with a gentle sag
-      U(r,sdCap(p,vec3(0.06,0.66,2.38),vec3(0.07,0.66,2.12),0.004),M_ACCENT);
-      U(r,sdCap(p,vec3(0.07,0.66,2.12),vec3(0.08,0.755,1.88),0.004),M_ACCENT);
-    }
-  }
-  // high-gain dish on its boom
-  if(sdBox(p-vec3(0.0,1.25,1.4),vec3(0.72,0.72,0.72))<r.x){
-    U(r,sdCap(p,vec3(0.0,0.6,1.55),vec3(0.0,1.18,1.42),0.04),M_TRUSS);
-    vec3 dp=p-vec3(0.0,1.5,1.35);
-    vec3 dq=vec3(dp.x,dp.y*0.83+dp.z*0.56,-dp.y*0.56+dp.z*0.83);
-    U(r,max(abs(length(dq-vec3(0.0,0.62,0.0))-0.62)-0.012,dq.y-0.17),M_HULL);
-    U(r,sdCap(dq,vec3(0.0),vec3(0.0,0.42,0.0),0.018),M_METAL);
-    U(r,length(dq-vec3(0.0,0.44,0.0))-0.035,M_COMPOSITE);                   // feed horn
-  }
-  // rotating habitat ring: eight modules with collars, four spokes, a bearing hub
-  { vec3 rp=p-vec3(0.0,0.0,0.3); float rr=length(rp.xy);
-    if(max(abs(rr-1.15)-1.05,abs(rp.z)-0.35)<r.x){
-      float a=atan(rp.y,rp.x)+uRing;
-      vec2 cs=vec2(rr-1.95,rp.z);
-      U(r,length(max(abs(cs)-vec2(0.13,0.19),0.0))-0.05,M_RING);
-      float seg=mod(a+TAU/16.0,TAU/8.0)-TAU/16.0;
-      U(r,max(abs(seg*rr)-0.05,length(max(abs(cs)-vec2(0.15,0.21),0.0))-0.06),M_METAL);
-      float sa=mod(a+TAU/8.0,TAU/4.0)-TAU/8.0; vec2 sq=vec2(cos(sa),sin(sa))*rr;
-      U(r,sdCap(vec3(sq,rp.z),vec3(0.42,0.0,0.0),vec3(1.8,0.0,0.0),0.055),M_TRUSS);
-      U(r,sdRCylZ(rp,0.42,0.2,0.05),M_METAL);
-    }
-  }
-  // open spine truss: four longerons, X-bracing on every face, a propellant line inside
-  if(sdBox(p-vec3(0.0,0.0,-0.7),vec3(0.36,0.36,1.9))<r.x){
-    vec2 a2=abs(p.xy); float zc=abs(p.z+0.7)-1.85;
-    float t=max(length(a2-vec2(0.28))-0.04,zc);
-    if(fine){
-      float bay=0.5, zz=mod(p.z+2.55,bay)-bay*0.5;
-      float dx=min(sdSeg2(vec2(p.y,zz),vec2(-0.28,-0.25),vec2(0.28,0.25)),sdSeg2(vec2(p.y,zz),vec2(0.28,-0.25),vec2(-0.28,0.25)));
-      float dy=min(sdSeg2(vec2(p.x,zz),vec2(-0.28,-0.25),vec2(0.28,0.25)),sdSeg2(vec2(p.x,zz),vec2(0.28,-0.25),vec2(-0.28,0.25)));
-      t=min(t,max(min(length(vec2(dx,a2.x-0.28))-0.017,length(vec2(dy,a2.y-0.28))-0.017),zc));
-    }
-    U(r,t,M_TRUSS);
-    U(r,max(length(p.xy)-0.09,zc),M_PIPE);
-  }
-  // four propellant tanks in gold multilayer insulation
-  { vec3 tq=vec3(abs(p.x),abs(p.y),p.z+1.25);
-    if(sdBox(tq-vec3(0.5,0.5,0.0),vec3(0.5))<r.x){
-      U(r,length(tq-vec3(0.5,0.5,0.0))-0.4,M_MLI);
-      U(r,sdCap(tq,vec3(0.24,0.24,0.0),vec3(0.36,0.36,0.0),0.03),M_TRUSS);
-    }
-  }
-  // radiator panels with copper heat pipes, on a spar
-  { vec3 rq=vec3(abs(p.x),p.y,p.z+1.45);
-    if(sdBox(rq-vec3(1.6,0.0,0.0),vec3(1.12,0.1,1.05))<r.x){
-      U(r,sdBox(rq-vec3(0.45,0.0,0.0),vec3(0.12,0.03,0.08)),M_METAL);
-      U(r,sdRBox(rq-vec3(1.65,0.0,0.0),vec3(1.05,0.014,0.95),0.01),M_RADIATOR);
-      U(r,max(length(vec2(rq.y,rq.z+0.95))-0.03,abs(rq.x-1.6)-1.1),M_TRUSS);
-      if(fine){ float zr=mod(rq.z+0.95,0.19)-0.095; U(r,max(length(vec2(rq.y,zr))-0.017,abs(rq.x-1.65)-1.02),M_PIPE); }
-    }
-  }
-  // shadow shield, finned engine block, three bell nozzles
-  if(sdBox(p-vec3(0.0,0.0,-3.3),vec3(0.85,0.85,0.72))<r.x){
-    U(r,sdConeZ(p-vec3(0.0,0.0,-2.7),0.14,0.8,0.42),M_TILE);
-    U(r,sdRCylZ(p-vec3(0.0,0.0,-3.08),0.5,0.26,0.06),M_NOZZLE);
-    if(fine){ float fa=atan(p.y,p.x), fs=mod(fa,TAU/12.0)-TAU/24.0; vec2 fq=vec2(cos(fs),sin(fs))*length(p.xy);
-      U(r,sdBox(vec3(fq.x-0.55,fq.y,p.z+3.08),vec3(0.08,0.008,0.2)),M_METAL); }
-    for(int k=0;k<3;k++){
-      float an=float(k)*TAU/3.0+1.5708; vec3 nq=p-vec3(cos(an)*0.26,sin(an)*0.26,-3.34);
-      float hz=clamp(-nq.z/0.55,0.0,1.0), rad=0.09+0.13*pow(hz,1.5);
-      U(r,max(abs(length(nq.xy)-rad)-0.014,max(nq.z,-nq.z-0.55))*0.8,M_NOZZLE);
-    }
-  }
-  return r;
-}
-
-// ------------------------------------------------------------------ EVA suit
-// Body space: +y up, +z where the visor faces, +x the suit's right. ~1.85 units tall.
-vec3 Jt(int s,int i){ return s==0?uJA[i]:uJB[i]; }
-vec2 glove(vec3 p,vec3 e,vec3 w,float sg,bool fine){
-  vec3 fa=normalize(w-e), ref=abs(fa.y)<0.9?vec3(0.0,1.0,0.0):vec3(0.0,0.0,1.0);
-  vec3 sv=normalize(cross(fa,ref))*sg, pn=cross(sv,fa)*sg;
-  vec3 q=p-w; vec3 hl=vec3(dot(q,sv),dot(q,pn),dot(q,fa));
-  vec2 r=vec2(1e9,0.0);
-  U(r,limb(p,w-fa*0.012,w+fa*0.035,0.054,0.05,0.0).x,M_FABRIC);                       // gauntlet
-  if(!fine){ U(r,sdRBox(hl-vec3(0.0,-0.004,0.095),vec3(0.037,0.019,0.07),0.017),M_FABRIC); return r; }
-  U(r,sdRBox(hl-vec3(0.0,0.0,0.075),vec3(0.036,0.018,0.042),0.016),M_FABRIC);          // back of the hand
-  for(int i=0;i<4;i++){ float x=-0.024+float(i)*0.016;                                 // fingers, gently curled
-    U(r,sdCap(hl,vec3(x,-0.002,0.112),vec3(x,-0.016,0.15-abs(x)*0.6),0.0095),M_FABRIC); }
-  U(r,sdCap(hl,vec3(0.034,-0.006,0.055),vec3(0.046,-0.026,0.092),0.011),M_RUBBER);      // thumb
-  return r;
-}
-vec2 astroMap(vec3 p,int s,bool fine){
-  vec2 r=vec2(1e9,0.0);
-  // helmet: shell, gold visor behind a metal rim, comms modules, lamps, camera, antenna
-  vec3 hq=p-vec3(0.0,0.745,0.035);   // the helmet bubble seats inside the neck ring, on the torso (no exposed neck)
-  if(length(hq)-0.25<r.x){
-    U(r,sdEll(hq,vec3(0.152,0.168,0.162)),M_SHELL);
-    float len=max(length(hq),1e-4), lat=asin(clamp(hq.y/len,-1.0,1.0)), lon=atan(hq.x,hq.z);
-    vec2 dd=abs(vec2(lon,lat+0.04))-vec2(1.22,0.56)+0.3;
-    float reg=(length(max(dd,0.0))+min(max(dd.x,dd.y),0.0)-0.3)*0.165;
-    U(r,max(sdEll(hq,vec3(0.163,0.179,0.176)),reg),M_VISOR);
-    U(r,max(abs(reg)-0.008,abs(sdEll(hq,vec3(0.161,0.177,0.173)))-0.013),M_METAL);
-    vec3 sq=vec3(abs(hq.x),hq.y,hq.z);
-    U(r,sdRBox(sq-vec3(0.152,0.0,-0.02),vec3(0.022,0.042,0.048),0.012),M_COMPOSITE);
-    if(fine){
-      U(r,sdRCylZ(sq-vec3(0.122,0.122,0.07),0.021,0.026,0.006),M_METAL);
-      U(r,length(sq-vec3(0.122,0.122,0.094))-0.017,M_LAMP);
-      U(r,sdCap(hq,vec3(-0.168,0.035,-0.04),vec3(-0.19,0.19,-0.11),0.004),M_METAL);
-      U(r,sdRBox(hq-vec3(0.0,0.168,0.03),vec3(0.03,0.016,0.04),0.008),M_COMPOSITE);
-    }
-  }
-  // torso: hard upper torso up to the shoulders, neck collar + ring the helmet locks into, chest control module,
-  // waist bearing, fabric waist
-  if(sdBox(p-vec3(0.0,0.25,-0.06),vec3(0.36,0.5,0.4))<r.x){
-    U(r,sdRBox(p-vec3(0.0,0.39,0.0),vec3(0.215,0.2,0.14),0.09),M_SHELL);
-    U(r,sdRCylY(p-vec3(0.0,0.585,0.02),0.124,0.035,0.012),M_SHELL);
-    U(r,sdTorusAx(p-vec3(0.0,0.606,0.02),vec3(0.0,1.0,0.0),0.122,0.022),M_METAL);
-    U(r,sdRBox(p-vec3(0.0,0.29,0.155),vec3(0.105,0.05,0.045),0.016),M_COMPOSITE);
-    U(r,limb(p,vec3(0.0,0.2,0.0),vec3(0.0,-0.04,0.0),0.166,0.156,fine?0.006:0.0).x,M_FABRIC);
-    U(r,sdTorusAx(p-vec3(0.0,0.205,0.0),vec3(0.0,1.0,0.0),0.176,0.017),M_METAL);
-    U(r,sdRBox(p-vec3(0.0,-0.1,0.0),vec3(0.17,0.085,0.125),0.07),M_FABRIC);
-    // life-support backpack: casing, comms housing, twin O2 bottles, thruster pack
-    vec3 bq=p-vec3(0.0,0.38,-0.25); vec3 tq=vec3(abs(bq.x),bq.y,bq.z);
-    U(r,sdRBox(bq,vec3(0.19,0.255,0.095),0.03),M_SHELL);
-    U(r,sdRBox(bq-vec3(0.0,0.285,0.0),vec3(0.16,0.035,0.08),0.015),M_COMPOSITE);
-    U(r,limb(tq,vec3(0.13,-0.17,-0.115),vec3(0.13,0.15,-0.115),0.05,0.05,0.0).x,M_METAL);
-    U(r,sdRBox(bq-vec3(0.0,-0.3,0.0),vec3(0.17,0.045,0.085),0.015),M_COMPOSITE);
-    if(fine){
-      U(r,sdTorusAx(tq-vec3(0.13,0.08,-0.115),vec3(0.0,1.0,0.0),0.05,0.006),M_ACCENT);     // bottle bands
-      U(r,sdTorusAx(tq-vec3(0.13,-0.08,-0.115),vec3(0.0,1.0,0.0),0.05,0.006),M_ACCENT);
-      U(r,sdRCylZ(tq-vec3(0.085,-0.215,-0.11),0.028,0.022,0.006),M_METAL);                  // regulators
-      U(r,length(tq-vec3(0.085,-0.215,-0.135))-0.012,M_COMPOSITE);                          // valve knobs
-      U(r,sdRCylY(tq-vec3(0.155,-0.35,0.065),0.012,0.013,0.003),M_METAL);                   // thruster nozzles
-      U(r,sdCap(bq,vec3(0.13,0.31,-0.02),vec3(0.17,0.5,-0.08),0.005),M_METAL);              // antenna
-      U(r,length(bq-vec3(-0.12,0.285,-0.082))-0.007,M_LEDAMBER);                            // status light
-      // umbilicals: backpack → chest connectors
-      vec3 hp=vec3(abs(p.x),p.y,p.z);
-      U(r,sdCap(hp,vec3(0.17,0.33,-0.17),vec3(0.245,0.29,0.03),0.013),M_RUBBER);
-      U(r,sdCap(hp,vec3(0.245,0.29,0.03),vec3(0.105,0.27,0.19),0.013),M_RUBBER);
-      U(r,sdTorusAx(hp-vec3(0.105,0.27,0.19),vec3(-0.96,0.0,0.29),0.017,0.006),M_METAL);
-      U(r,sdRCylZ(hp-vec3(0.07,0.17,0.15),0.018,0.012,0.004),M_METAL);
-      U(r,length(p-vec3(-0.05,0.315,0.203))-0.006,M_LED);                                  // DCM indicators
-      U(r,length(p-vec3(-0.03,0.315,0.203))-0.006,M_LEDAMBER);
-    }
-  }
-  // limbs: arms with gloves, legs with knee pads and boots
-  for(int side=0;side<2;side++){
-    int o=side*3, h=6+side*3; float sg=side==0?1.0:-1.0;
-    vec3 S=Jt(s,o), E=Jt(s,o+1), Wr=Jt(s,o+2), Hp=Jt(s,h), K=Jt(s,h+1), A=Jt(s,h+2);
-    if(length(p-E)-0.5<r.x){
-      vec2 ua=limb(p,S,E,0.071,0.06,fine?0.005:0.0);
-      U(r,ua.x,(ua.y>0.32&&ua.y<0.44)?M_ACCENT:M_FABRIC);                                  // identification stripe
-      U(r,sdEll(p-S-vec3(sg*0.01,0.025,0.0),vec3(0.09,0.075,0.085)),M_SHELL);              // shoulder cap
-      U(r,limb(p,E,Wr,0.058,0.05,fine?0.004:0.0).x,M_FABRIC);
-      U(r,sdTorusAx(p-Wr,normalize(Wr-E),0.05,0.014),M_METAL);                              // wrist disconnect
-      vec2 g=glove(p,E,Wr,sg,fine); if(g.x<r.x) r=g;
-    }
-    if(length(p-K)-0.72<r.x){
-      U(r,limb(p,Hp,K,0.09,0.073,fine?0.006:0.0).x,M_FABRIC);
-      vec2 sh=limb(p,K,A,0.07,0.061,fine?0.005:0.0);
-      U(r,sh.x,(sh.y>0.42&&sh.y<0.52)?M_ACCENT:M_FABRIC);
-      vec3 kf=normalize((K-Hp)+(K-A)+vec3(0.0,0.0,1e-3));
-      U(r,sdEll(p-K-kf*0.052,vec3(0.058,0.064,0.032)),M_SHELL);                             // knee pad
-      vec3 up=normalize(K-A), fw=normalize(vec3(0.0,0.0,1.0)-up*up.z), sv=cross(up,fw);
-      vec3 fq=p-A; vec3 fl=vec3(dot(fq,sv),dot(fq,up),dot(fq,fw));
-      U(r,sdTorusAx(fq-up*0.02,up,0.06,0.013),M_METAL);                                     // boot ring
-      U(r,sdRBox(fl-vec3(0.0,-0.045,0.03),vec3(0.056,0.062,0.105),0.034),M_SHELL);          // boot
-      U(r,sdRBox(fl-vec3(0.0,-0.112,0.036),vec3(0.059,0.015,0.116),0.01),M_RUBBER);         // sole
-    }
-  }
-  return r;
-}
-vec2 objMap(int id,vec3 p,bool fine){ return id==0?shipMap(p,fine):astroMap(p,id==1?0:1,fine); }
-bool objFine(int id){ return (id==0?uObjLod.x:id==1?uObjLod.y:uObjLod.z)>0.5; }
-vec3 objNrm(int id,vec3 p,float e){ const vec2 k=vec2(1.0,-1.0); bool f=objFine(id);
-  return normalize(k.xyy*objMap(id,p+k.xyy*e,f).x+k.yyx*objMap(id,p+k.yyx*e,f).x+k.yxy*objMap(id,p+k.yxy*e,f).x+k.xxx*objMap(id,p+k.xxx*e,f).x); }
-// sphere-trace inside the bounding sphere; near-miss rays give fractional coverage (free edge AA)
-float traceObj(int id,vec4 S,mat3 Rm,float K,vec3 rd,float pix,out vec3 lp,out float tW,out vec3 rl){
-  lp=vec3(0.0); tW=0.0; rl=transpose(Rm)*rd;
-  vec3 oc=uCam-S.xyz; float b=dot(oc,rd), c=dot(oc,oc)-S.w*S.w, h=b*b-c;
-  if(h<=0.0) return 0.0;
-  float t=max(-b-sqrt(h),0.0)/K, tmax=(-b+sqrt(h))/K;
-  vec3 ro=transpose(Rm)*(uCam-S.xyz)/K; bool f=objFine(id);
-  float best=1e9, bestT=t;
-  for(int i=0;i<96;i++){
-    float d=objMap(id,ro+rl*t,f).x, ratio=d/max(t,1e-3);
-    if(ratio<best){ best=ratio; bestT=t; }
-    if(d<0.0003*t) break;
-    t+=d*0.85; if(t>tmax) break;
-  }
-  float cov=1.0-smoothstep(0.0,pix*1.2,best);
-  if(cov>0.0){ lp=ro+rl*bestT; tW=bestT*K; }
-  return cov;
-}
-float objShadow(int id,vec3 ro,vec3 ld,float sc){
-  float res=1.0, t=0.02*sc;
-  for(int i=0;i<20;i++){ float h=objMap(id,ro+ld*t,false).x; res=min(res,8.0*h/t); t+=clamp(h,0.015*sc,0.35*sc); if(res<0.02||t>4.0*sc) break; }
-  return clamp(res,0.0,1.0);
-}
-float objAO(int id,vec3 p,vec3 n,float sc){ float o=0.0,w=1.0;
-  for(int i=1;i<=4;i++){ float hh=sc*float(i)*0.25; o+=w*(hh-objMap(id,p+n*hh,false).x); w*=0.62; }
-  return clamp(1.0-o*1.9/sc,0.0,1.0); }
-float h21(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
-// seven-segment glyphs for the hull marking: bits a..g = 1,2,4,8,16,32,64
-float seg7(vec2 u,int code){
-  float d=1e9; vec2 q;
-  if((code&1)>0)  d=min(d,sdBox(vec3(u-vec2(0.5,1.5),0.0),vec3(0.36,0.07,1.0)));
-  if((code&2)>0)  d=min(d,sdBox(vec3(u-vec2(0.88,1.12),0.0),vec3(0.07,0.32,1.0)));
-  if((code&4)>0)  d=min(d,sdBox(vec3(u-vec2(0.88,0.38),0.0),vec3(0.07,0.32,1.0)));
-  if((code&8)>0)  d=min(d,sdBox(vec3(u-vec2(0.5,0.0),0.0),vec3(0.36,0.07,1.0)));
-  if((code&16)>0) d=min(d,sdBox(vec3(u-vec2(0.12,0.38),0.0),vec3(0.07,0.32,1.0)));
-  if((code&32)>0) d=min(d,sdBox(vec3(u-vec2(0.12,1.12),0.0),vec3(0.07,0.32,1.0)));
-  if((code&64)>0) d=min(d,sdBox(vec3(u-vec2(0.5,0.75),0.0),vec3(0.36,0.07,1.0)));
-  return d;
-}
-// the nebula as seen from the model: chroma from the scene palette, brightness from the gas around it
-vec3 envCol(vec3 d,float rough,vec3 local){
-  float n1=texture(uNoise,d*0.45+vec3(0.31,0.72,0.13)).g, n2=texture(uNoise,d*1.4+vec3(0.6,0.2,0.9)).b;
-  float n=mix(n1,n1*0.55+n2*0.45,1.0-rough);
-  float lum=max(dot(local,vec3(0.2126,0.7152,0.0722)),0.02);
-  vec3 c=mix(uEnvLo*0.35,uEnvHi*1.5,smoothstep(0.25,0.8,n));
-  c=mix(c,uEnvAcc*1.4,smoothstep(0.62,0.82,n2)*0.5*(1.0-0.5*rough));
-  return mix(c*lum,local,0.35);
-}
-vec3 localNeb(vec2 uv){
-  vec3 a=vec3(0.0); vec2 asp=vec2(uRes.y/uRes.x,1.0);
-  for(int k=0;k<6;k++){ float an=float(k)*1.0472+0.4; vec2 o=vec2(cos(an),sin(an))*asp;
-    a+=texture(uNeb,uv+o*0.06).rgb+texture(uNeb,uv+o*0.15).rgb*0.6; }
-  return a/9.6;
-}
-vec3 fres(vec3 f0,float c){ return f0+(1.0-f0)*pow(1.0-c,5.0); }
-// full material + lighting for one hit, in world space
-vec3 shadeObj(int id,vec3 lp,vec3 rd,mat3 Rm,float K,vec3 wp,float pixL,vec3 local){
-  bool astro=id!=0; float sc=astro?0.32:1.0;
-  vec3 n=objNrm(id,lp,astro?0.0018:0.004);
-  float mat=objMap(id,lp,objFine(id)).y;
-  float df=1.0-smoothstep(0.003*sc,0.02*sc,pixL);        // procedural detail only where it resolves
-  vec3 alb=vec3(0.8); vec3 f0=vec3(0.04); float rough=0.5, metal=0.0, sheen=0.0; vec3 emis=vec3(0.0);
-  float wear=texture(uNoise,lp*(astro?3.0:1.2)+vec3(3.7)).r;
-  if(mat==M_FABRIC||mat==M_ACCENT){
-    alb=mat==M_FABRIC?vec3(0.80,0.78,0.72):vec3(0.42,0.07,0.09); rough=0.86; sheen=0.32;
-    alb*=1.0-0.07*smoothstep(0.5,0.8,wear);              // faint scuffing; creases darken through AO
-  } else if(mat==M_SHELL){ alb=vec3(0.86,0.86,0.84); rough=0.32+0.14*wear; f0=vec3(0.05);
-  } else if(mat==M_METAL){ metal=1.0; f0=vec3(0.66,0.67,0.70); rough=0.24+0.12*texture(uNoise,lp*vec3(9.0,1.5,9.0)).g;
-  } else if(mat==M_RUBBER){ alb=vec3(0.05,0.05,0.055); rough=0.88;
-  } else if(mat==M_COMPOSITE){ alb=vec3(0.07,0.075,0.085); rough=0.5;
-  } else if(mat==M_LED){ alb=vec3(0.02); emis=vec3(0.3,1.6,0.8)*(0.75+0.25*step(0.5,fract(uTime*0.5)));
-  } else if(mat==M_LEDAMBER){ alb=vec3(0.02); emis=vec3(1.8,0.9,0.2)*(0.6+0.4*step(0.3,fract(uTime*0.33+0.2)));
-  } else if(mat==M_LAMP){ alb=vec3(0.9); emis=vec3(3.2,2.9,2.4); rough=0.1;
-  } else if(mat==M_VISOR){ metal=1.0; f0=vec3(0.95,0.72,0.34); rough=0.04;
-  } else if(mat==M_HULL||mat==M_RING){
-    // painted hull panels: per-panel tone and roughness, recessed seams
-    vec2 pc=vec2(atan(lp.y,lp.x)*0.62/0.36,lp.z/0.32); if(mat==M_RING) pc=vec2((atan(lp.y,lp.x)+uRing)*1.95/0.36,lp.z/0.2);
-    vec2 ci=floor(pc), cf=fract(pc); float hv=h21(ci);
-    alb=vec3(0.6+0.07*hv,0.61+0.07*hv,0.62+0.06*hv); rough=0.34+0.18*h21(ci+7.0); f0=vec3(0.045);
-    float seam=1.0-smoothstep(0.0,0.035,min(min(cf.x,1.0-cf.x),min(cf.y,1.0-cf.y)));
-    alb*=1.0-0.45*seam*df; rough+=0.2*seam;
-    if(mat==M_HULL && lp.z>1.33&&lp.z<1.45 && length(lp.xy)>0.6) alb=vec3(0.46,0.07,0.09);    // crimson band
-    if(mat==M_HULL && abs(lp.x)>0.38 && abs(lp.y)<0.16 && lp.z>1.62&&lp.z<2.62){              // "AF-07"
-      float gx=(lp.x>0.0?2.62-lp.z:lp.z-1.62)/0.2; int gi=int(floor(gx));
-      vec2 gu=vec2(fract(gx)*1.35,(lp.y+0.12)/0.16);
-      int code=gi==0?119:gi==1?113:gi==2?64:gi==3?63:7;
-      if(gi>=0&&gi<5&&seg7(gu,code)<0.0) alb=vec3(0.12,0.12,0.13);
-    }
-    if(mat==M_RING){   // habitation windows along the outer face, lit from inside
-      float rr=length(lp.xy-vec2(0.0)); vec3 rp=lp-vec3(0.0,0.0,0.3); float ra=(atan(rp.y,rp.x)+uRing)*1.95;
-      float win=step(abs(rp.z),0.06)*step(abs(fract(ra/0.24)-0.5),0.16)*step(2.06,length(rp.xy));
-      emis+=vec3(1.0,0.72,0.42)*0.9*win*step(0.35,h21(vec2(floor(ra/0.24),3.0)));
-    }
-  } else if(mat==M_MLI){ metal=1.0; f0=vec3(0.95,0.73,0.36); rough=0.3;
-    vec3 cr=texture(uNoise,lp*7.0).gba-0.5; n=normalize(n+cr*0.35*df);                       // crinkled foil
-  } else if(mat==M_RADIATOR){ alb=vec3(0.055,0.065,0.08); rough=0.45;
-  } else if(mat==M_PIPE){ metal=1.0; f0=vec3(0.95,0.64,0.54); rough=0.34; emis=vec3(0.9,0.3,0.1)*0.04;
-  } else if(mat==M_GLASS){ f0=vec3(0.04); alb=vec3(0.0); rough=0.03;
-    // interior seen through the pane: warm light with structure at depth (parallax), not a painted glow
-    vec3 rlo=transpose(Rm)*rd; vec3 ip=lp+rlo*0.28;
-    float bars=smoothstep(0.42,0.5,abs(fract(ip.y*7.0)-0.5))+smoothstep(0.44,0.5,abs(fract(ip.x*5.0)-0.5));
-    emis=vec3(1.0,0.74,0.46)*0.55*(1.0-0.6*clamp(bars,0.0,1.0));
-  } else if(mat==M_NOZZLE){ metal=1.0; f0=vec3(0.26,0.26,0.28); rough=0.42;
-    if(lp.z<-3.3){ vec2 nc=vec2(0.0); float best=9.0;
-      for(int k=0;k<3;k++){ float an=float(k)*TAU/3.0+1.5708; vec2 c=vec2(cos(an),sin(an))*0.26; float dd=length(lp.xy-c); if(dd<best){best=dd; nc=c;} }
-      float inner=step(0.0,-dot(n.xy,normalize(lp.xy-nc+1e-4)));
-      emis=vec3(0.45,0.7,1.6)*inner*smoothstep(-3.9,-3.4,lp.z)*0.9; }   // idle plasma glow inside the bells
-  } else if(mat==M_TRUSS){ metal=1.0; f0=vec3(0.56,0.58,0.63); rough=0.4;
-  } else if(mat==M_TILE){ alb=vec3(0.085,0.085,0.09); rough=0.82;
-    vec2 tc=fract(vec2(atan(lp.y,lp.x)*3.0,lp.z*9.0)); alb*=1.0-0.4*(1.0-smoothstep(0.0,0.06,min(min(tc.x,1.0-tc.x),min(tc.y,1.0-tc.y))))*df; }
-  // ---- lighting (world space)
-  vec3 N=normalize(Rm*n), V=-rd; float NoV=max(dot(N,V),1e-3);
-  vec3 F0=f0, diffC=alb*(1.0-metal);
-  float ao=objAO(id,lp,n,astro?0.07:0.3);
-  // key light from the brighter of the scene's two stars casts soft self-shadows
-  bool k0=dot(uLC0,vec3(1.0))>=dot(uLC1,vec3(1.0));
-  vec3 kp=k0?uLP0:uLP1; vec3 kl=normalize(transpose(Rm)*normalize(kp-wp));
-  float sh=objShadow(id,lp+n*0.01*sc,kl,sc);
-  vec3 Lo=vec3(0.0);
-  for(int i=0;i<2;i++){
-    vec3 lpos=i==0?uLP0:uLP1, lc=i==0?uLC0:uLC1; float R=i==0?uLX0.x:uLX1.x;
-    float sct=i==0?uLX0.y:uLX1.y, r0=R*0.32; vec3 Lv=lpos-wp; float d2=dot(Lv,Lv); vec3 L=Lv*inversesqrt(d2); vec3 c=lc*sct*(r0*r0/(r0*r0+d2))*uObjLod.w;
-    float NoL=max(dot(N,L),0.0); vec3 Hh=normalize(L+V); float NoH=max(dot(N,Hh),0.0);
-    float a=max(rough*rough,0.002), a2=a*a, dn=NoH*NoH*(a2-1.0)+1.0, D=a2/(PI*dn*dn);
-    float kk=(rough+1.0)*(rough+1.0)/8.0, G=NoL/(NoL*(1.0-kk)+kk)*NoV/(NoV*(1.0-kk)+kk);
-    vec3 F=fres(F0,max(dot(Hh,V),0.0));
-    float s=(i==0)==k0?sh:1.0;
-    Lo+=(diffC/PI*(1.0-F)+D*G*F/(4.0*NoL*NoV+1e-4))*c*NoL*s;
-  }
-  vec3 Fe=fres(F0,NoV);
-  vec3 kw=normalize(kp-wp); float lum0=max(dot(local,vec3(0.2126,0.7152,0.0722)),0.02);
-  vec3 fill=mix(local,mix(uEnvLo,uEnvHi,0.6)*lum0*1.6,0.3)*(0.7+0.3*dot(N,kw));
-  vec3 amb=fill*diffC*ao*(astro?0.5:0.36);
-  vec3 refl=envCol(reflect(-V,N),rough,local)*Fe*mix(ao,1.0,0.5)*(1.0-0.65*rough)*(mat==M_VISOR?1.8:1.0);
-  vec3 rim=local*pow(1.0-NoV,3.0)*(0.55+sheen)*ao;            // the nebula behind wraps the silhouette
-  return Lo+amb+refl+rim+emis;
-}
-
-vec3 aces(vec3 x){ return clamp((x*(2.51*x+0.03))/(x*(2.43*x+0.59)+0.14),0.0,1.0); }
-// 3x3 gaussian upsample: dissolves residual step-jitter, detail layer restores crispness
-vec4 neb(vec2 uv){ vec2 e=uNebTexel;
-  vec4 c=texture(uNeb,uv)*4.0;
-  c+=(texture(uNeb,uv+vec2(e.x,0))+texture(uNeb,uv-vec2(e.x,0))+texture(uNeb,uv+vec2(0,e.y))+texture(uNeb,uv-vec2(0,e.y)))*2.0;
-  c+=texture(uNeb,uv+e)+texture(uNeb,uv-e)+texture(uNeb,uv+vec2(e.x,-e.y))+texture(uNeb,uv+vec2(-e.x,e.y));
-  return c/16.0; }
-// A convincing star: a white-hot core, a glow tinted by its temperature, and a long soft halo.
-vec3 starLight(vec3 rd,vec3 lp,float size,vec3 lc){
-  vec3 v=normalize(lp-uCam); float a2=max(0.0,2.0-2.0*dot(rd,v)); float s2=size*size;
-  float hot=exp(-a2/(s2*0.12));
-  float glow=exp(-a2/s2);
-  float halo=s2*0.35/(a2+s2*0.35);
-  float lum=max(max(lc.r,lc.g),lc.b);
-  return vec3(1.0,0.98,0.95)*hot*lum*1.6 + lc*(glow*0.9+halo*0.16);
-}
-float core(vec3 rd,vec3 lp,float size){ vec3 v=normalize(lp-uCam); float c=dot(rd,v); float a2=max(0.0,2.0-2.0*c);
-  return exp(-a2/(size*size))*1.0+ size*size*0.25/(a2+size*size*0.25)*0.12; }
-void main(){
-  vec2 uv=vUv*2.0-1.0;
-  vec3 rd=normalize(uRot*vec3(uv.x*uTan.x,uv.y*uTan.y,-1.0));
-  vec2 cuv=vUv-0.5; float r2=dot(cuv,cuv);
-  // ---- gravitational lensing: gas near the core bends around an Einstein ring ----
-  vec2 suv=vUv; float ring=0.0;
-  if(uLens.w>0.0){
-    float asp=uRes.x/uRes.y;
-    vec2 d=(vUv-uLens.xy)*vec2(asp,1.0); float r=length(d);
-    float rE=uLens.z;
-    float defl=rE*rE*r/(r*r+rE*rE*0.04)*uLens.w;               // point-lens deflection, softened at the centre
-    suv=vUv-normalize(d+1e-6)*vec2(1.0/asp,1.0)*min(defl,r*0.9)*smoothstep(rE*9.0,rE*2.0,r);
-    ring=exp(-pow((r-rE)/(rE*0.45),2.0))*uLens.w;
-  }
-  float pix=2.0*uTan.y/uRes.y;   // radians per pixel (anti-aliasing, star footprint)
-  vec4 N=neb(suv);
-  if(uDbg>0.5 && uDbg<1.5){ o=vec4(N.rgb,1.0); return; }
-  vec2 ca=cuv*r2*0.006;
-  vec3 col=vec3(texture(uNeb,suv+ca).r,N.g,texture(uNeb,suv-ca).b);
-  col+=col*ring*0.45;   // a faint brightening where lensed light piles up (no hard ring)
-  float T=N.a;
-  float mask=1.0;
-  // the gas pass's depth: detail is anchored where the gas actually is, so near clouds carry large
-  // features and far clouds small, softer ones, and the detail stays attached to the gas in motion
-  // smooth (bloom-blurred) depth: the marble is a fine function of 3D position, so a stepped depth
-  // would shatter it; a smooth one bends it with the gas instead
-  float gdr=texture(uBloom,suv).a;
-  float gasD=clamp(gdr*uMarchFar,30.0,uMarchFar);
-  if(uFlatD>0.5) gasD=uDet.w;   // test hook: the old fixed-distance detail
-  float depthK=mix(1.2,0.28,smoothstep(50.0,300.0,gasD));   // aerial perspective for the detail
-  if(uDbg>1.5){ o=vec4(vec3(gdr),1.0); return; }
-  // ---- full-res detail: filaments & fluid curls the low-res volume can't resolve.
-  // Sampled at a world point uDet.w along the ray so it parallaxes like distant gas.
-  if(uDet.x>0.0){
-    vec3 wp=(uCam+rd*gasD+uOff)*uDet.y;
-    float tm=uTime*0.012;
-    vec4 a=texture(uNoise,wp*0.30+vec3(0.0,tm,tm*0.6));
-    wp+=(a.gba-0.5)*(0.16+uDet.z*0.7);
-    vec4 b=texture(uNoise,wp*0.70+vec3(tm,-tm*0.7,2.3));
-    wp+=(b.gba-0.5)*(0.07+uDet.z*0.45);
-    float f=texture(uNoise,wp).r*0.65+texture(uNoise,wp*2.1+1.3).r*0.35;
-    float flow=0.5+0.5*sin(dot(wp,vec3(2.1,1.3,1.7))*2.4+b.r*9.0+f*5.0);
-    float det=mix(f,flow*0.55+f*0.45,uDet.z);
-    float lum=dot(col,vec3(0.2126,0.7152,0.0722));
-    float m=smoothstep(0.0,0.6,1.0-T)*(1.0-0.55*smoothstep(0.4,2.5,lum*uExposure));
-    m*=depthK;
-    col*=1.0+(det-0.5)*1.6*uDet.x*m;
-    col+=uDetTint*pow(det,6.0)*uDet.x*m*dot(col,vec3(0.33))*0.8;
-  }
-  // ---- marbled fluid: nested domain warps of a low-frequency field, with filaments
-  // along its contours — the curling ink look of the emerald reference ----
-  if(uSwirl.x>0.0){
-    // classic two-level domain warp, built only from the smooth low-frequency channels
-    vec3 p=(uCam+rd*gasD+uOff)*uSwirl.y;
-    float tm=uTime*0.0035;
-    vec3 q=vec3(texture(uNoise,p+vec3(0.0,tm,0.0)).g, texture(uNoise,p+vec3(5.2,1.3,tm)).b, texture(uNoise,p+vec3(1.7,9.2,0.0)).a)-0.5;
-    vec3 r=vec3(texture(uNoise,p+q*uSwirl.z+vec3(1.7,tm,9.2)).g, texture(uNoise,p+q*uSwirl.z+vec3(8.3,2.8,0.0)).b, 0.0)-0.5;
-    float v=texture(uNoise,p+vec3(r.xy,q.z)*uSwirl.z+vec3(3.1,0.0,tm)).g;
-    float fil=0.5+0.5*sin(v*uSwirl.w);
-    fil=fil*fil*fil*fil;                        // thin bright filaments along the swirl contours
-    // a second, finer generation of eddies advected by the first: small curls riding the large swirls
-    vec3 p2=p*2.7+vec3(r.xy,q.z)*uSwirl.z*1.6+v*0.9;
-    vec3 q2=vec3(texture(uNoise,p2+vec3(2.3,tm*1.6,7.1)).g, texture(uNoise,p2+vec3(6.1,4.4,tm)).b, 0.0)-0.5;
-    float v2=texture(uNoise,p2+q2*uSwirl.z*0.9+vec3(0.0,9.1,tm)).g;
-    float fil2=pow(0.5+0.5*sin(v2*uSwirl.w*0.9+v*4.0),12.0);   // sparse thin bright edges, not stripes
-    float m2=smoothstep(0.0,0.6,1.0-T)*depthK;
-    float lum0=dot(col,vec3(0.2126,0.7152,0.0722));
-    // eddy cores sink dark, their rims catch light: contrast like the reference, not an even wash
-    float core=smoothstep(0.38,0.18,v2)*0.55+smoothstep(0.4,0.22,v)*0.3;
-    float k=(v-0.5)*0.85+(fil-0.25)*0.32+(v2-0.5)*0.45+fil2*0.3-core;
-    col*=max(0.0,1.0+k*uSwirl.x*m2);
-    col+=uDetTint*(fil*0.7+fil2*0.5)*uSwirl.x*m2*lum0*0.32;
-    // rust regions with marbled borders, as in the reference: the hue changes, the light does not
-    float om=smoothstep(0.58,0.86,texture(uNoise,p*0.42+vec3(4.0,1.0,tm*0.5)).a+(v-0.5)*0.22+(v2-0.5)*0.12);
-    vec3 rust=uSwirlTint/max(dot(uSwirlTint,vec3(0.2126,0.7152,0.0722)),1e-3)*dot(col,vec3(0.2126,0.7152,0.0722))*1.18;
-    col=mix(col,rust,om*om*uSwirl.x*m2*1.25);
-  }
-  float tHit=1e9;
-  // ---- planet (full-res analytic, anti-aliased limb) ----
-  if(uPlanet.w>0.0){
-    vec3 oc=uCam-uPlanet.xyz; float b=dot(oc,rd); float tc=-b;
-    if(tc>0.0){
-      float dRay=sqrt(max(dot(oc,oc)-b*b,0.0));
-      float cov=clamp((uPlanet.w-dRay)/(tc*pix)+0.5,0.0,1.0);
-      vec3 Ld0=normalize(uPlanetLP-uPlanet.xyz);
-      vec3 cp=uCam+rd*tc;
-      // thin atmosphere halo beyond the limb, only on the sunward side
-      float dd=dRay-uPlanet.w;
-      float side=smoothstep(-0.35,0.6,dot(normalize(cp-uPlanet.xyz),Ld0));
-      col+=vec3(0.55,0.66,0.82)*uPlanetLC*exp(-max(dd,0.0)/(uPlanet.w*0.018))*side*0.2*T*uPlanetVis*(1.0-cov);
-      if(cov>0.0){
-        float h=uPlanet.w*uPlanet.w-dRay*dRay;
-        float th=h>0.0 ? tc-sqrt(h) : tc;
-        vec3 p=uCam+rd*th; vec3 n=normalize(p-uPlanet.xyz);
-        tHit=th;
-        float ndl=dot(n,Ld0), mu=max(dot(n,-rd),0.0);
-        // ---- a banded giant: axial tilt, zonal jets that shear the bands, eddies rolling along the belt
-        // edges, one long-lived storm, mottled polar hoods. Fine structure fades out below a pixel.
-        const float TL=0.36; float sp=uTime*0.003;
-        vec3 tn=vec3(n.x*cos(TL)+n.y*sin(TL),-n.x*sin(TL)+n.y*cos(TL),n.z);              // into the tilted body frame
-        vec3 sn=vec3(tn.x*cos(sp)-tn.z*sin(sp),tn.y,tn.x*sin(sp)+tn.z*cos(sp));          // and its slow spin
-        float fine=1.0-smoothstep(0.006,0.03,th*pix/uPlanet.w);
-        vec3 zq=vec3(sn.x,sn.y*4.5,sn.z);                                                 // stretched east–west
-        float w1=texture(uNoise,zq*0.42+vec3(0.0,0.0,uTime*0.0015)).g-0.5;
-        float w2=texture(uNoise,zq*1.15+vec3(3.1,0.7,1.9)).b-0.5;
-        float la=sn.y+w1*0.07+w2*0.03*fine;
-        float pr=sin(la*9.5+0.4)*0.62+sin(la*17.0+1.9)*0.28+sin(la*33.0+0.7)*0.10;
-        float belt=smoothstep(-0.3,0.34,pr);
-        float edge=1.0-smoothstep(0.0,0.3,abs(pr));
-        float ed=texture(uNoise,vec3(sn.x*2.6,sn.y*7.0,sn.z*2.6)+vec3(w1,w2,0.0)*1.6).a-0.5;
-        belt=clamp(belt+ed*edge*0.6*fine,0.0,1.0);
-        vec3 zone=vec3(0.62,0.55,0.45), beltC=vec3(0.36,0.25,0.18);
-        vec3 surf=mix(zone,beltC,belt);
-        surf=mix(surf,vec3(0.24,0.16,0.12),smoothstep(0.55,0.95,sin(la*33.0+0.7))*belt*0.45);
-        surf*=mix(vec3(1.0),vec3(1.07,0.98,0.88),0.5+0.5*sin(la*5.0+1.0));            // zones differ: whiter, more ochre
-        surf*=mix(1.0,0.9+0.2*texture(uNoise,vec3(sn.x*3.2,sn.y*26.0,sn.z*3.2)).r,fine);   // fine zonal streaks
-        // storm: an anticyclone in the southern belt, its spiral arms and pale collar
-        float lon=atan(sn.x,sn.z), dl=mod(lon-1.1+3.14159265,6.2831853)-3.14159265;
-        vec2 se=vec2(dl*0.93/0.16,(sn.y+0.36)/0.075); float sr=length(se);
-        float sa=atan(se.y,se.x)+sr*2.2-uTime*0.02;
-        float sw=texture(uNoise,vec3(cos(sa),sin(sa),sr)*0.35+vec3(2.0)).g;
-        surf=mix(surf,mix(vec3(0.58,0.30,0.20),vec3(0.74,0.48,0.33),sw),smoothstep(1.0,0.62,sr));
-        surf=mix(surf,zone*1.05,exp(-pow((sr-1.08)/0.14,2.0))*0.45);
-        float pole=smoothstep(0.62,0.88,abs(sn.y)+w1*0.08);
-        surf=mix(surf,vec3(0.33,0.31,0.31)*(0.85+0.3*texture(uNoise,sn*1.7).r),pole*0.75);
-        // light: a soft terminator (deep atmosphere), limb darkening, reddened twilight, sunward limb haze
-        float day=smoothstep(-0.10,0.95,ndl);
-        vec3 tw=mix(vec3(1.0,0.55,0.32),vec3(1.0),smoothstep(-0.05,0.3,ndl));
-        vec3 pc=surf*day*pow(max(mu,0.03),0.28)*tw*uPlanetLC*0.72;
-        pc+=vec3(0.62,0.72,0.86)*pow(1.0-mu,3.0)*smoothstep(-0.2,0.5,ndl)*uPlanetLC*0.22;
-        pc+=uHaze*0.05*(1.0-day);
-        // emergence: far away the disc dissolves into the gas (aerial perspective);
-        // thick gas in front (low T) still veils it, so it is revealed through the gaps
-        // the planet is always solid. Here col is the gas *in front of it* (the gas pass stops at the
-        // surface) and T is the transmittance to it, so emergence comes from real occlusion plus haze.
-        pc=mix(uHaze*0.22,pc,exp(-th/uPlanetFog));
-        // beyond the marched range the gas still exists (the backdrop stands in for it): extinction
-        float a=cov*exp(-max(th-uMarchFar*0.8,0.0)/60.0);
-        col+=pc*T*a;
-        mask*=1.0-a;
-      }
-    }
-  }
-  // ---- dense faint starfield: thousands of unresolved suns behind the gas, at native resolution.
-  // Star size follows the pixel footprint (energy-conserving), so it neither aliases nor shrinks in captures.
-  if(uSky.w>0.0){
-    vec3 a=abs(rd); vec2 fuv; float face;
-    if(a.x>=a.y&&a.x>=a.z){ fuv=rd.yz/a.x; face=rd.x>0.0?0.0:1.0; }
-    else if(a.y>=a.z){ fuv=rd.xz/a.y; face=rd.y>0.0?2.0:3.0; }
-    else { fuv=rd.xy/a.z; face=rd.z>0.0?4.0:5.0; }
-    float band=exp(-pow(dot(rd,normalize(vec3(0.25,0.92,-0.3)))/0.3,2.0));
-    vec3 sk=vec3(0.0);
-    for(int L=0;L<2;L++){
-      float sc=L==0?260.0:640.0;
-      vec2 g=fuv*sc, cell=floor(g), fr=fract(g);
-      float h=hash(cell+face*137.0+float(L)*91.7);
-      if(h>mix(0.90,0.70,band)){
-        vec2 c=0.15+0.7*vec2(hash(cell+3.1+face),hash(cell+7.7+face*3.0));
-        float b=0.06+pow(hash(cell+11.3+face),7.0)*(L==0?1.6:0.6);
-        float sig=max(0.18/sc, pix*0.75), sig0=0.18/sc;           // angular radius vs pixel footprint
-        float d2=dot(fr-c,fr-c)/(sc*sc);
-        float e=exp(-d2/(sig*sig))*(sig0*sig0)/(sig*sig);
-        vec3 tc=mix(vec3(1.0,0.82,0.66),vec3(0.74,0.84,1.0),hash(cell+5.5+face));
-        sk+=tc*b*e;
-      }
-    }
-    col+=sk*mix(vec3(1.0),uSky.rgb,0.35)*uSky.w*T*T*mask;
-  }
-  // ---- distant galaxies: only where the sky is clear (they sit behind every cloud) ----
-  for(int g=0;g<4;g++){
-    vec4 A=uGal[g*2], B=uGal[g*2+1];
-    if(dot(rd,A.xyz)<cos(A.w*7.0)) continue;
-    vec3 ax=B.xyz, ay=cross(A.xyz,ax);
-    vec2 q=vec2(dot(rd,ax),dot(rd,ay))/A.w; q.y/=B.w;
-    float r=length(q), th=atan(q.y,q.x);
-    float arms=0.5+0.5*cos(2.0*th-log(r+0.05)*3.2);
-    float disc=exp(-r*2.4)*(0.45+0.55*arms*smoothstep(0.08,0.5,r));
-    float bulge=exp(-r*r*40.0);
-    vec3 gc=vec3(0.55,0.68,1.0)*disc*0.16+vec3(1.0,0.86,0.64)*bulge*0.55;
-    col+=gc*T*T*mask;
-  }
-  // ---- star cores (crisp at full res; halos come from the volume) ----
-  float dl0=length(uLP0-uCam), dl1=length(uLP1-uCam);
-  if(uLX0.w>0.0 && dl0<tHit) col+=starLight(rd,uLP0,uLX0.w,uLC0)*pow(T,0.5)*0.9;
-  if(uLX1.w>0.0 && dl1<tHit) col+=starLight(rd,uLP1,uLX1.w,uLC1)*pow(T,0.5)*0.9;
-  // ---- meteor ----
-  if(uMB.w>0.0){
-    vec3 H=mix(uMA.xyz,uMB.xyz,uMA.w), S=mix(uMA.xyz,uMB.xyz,max(uMA.w-0.3,0.0));
-    vec3 u=H-S, w0=uCam-S; float bb=dot(rd,u), cc=dot(u,u), dd=dot(rd,w0), ee=dot(u,w0);
-    float den=max(cc-bb*bb,1e-5); float tc=clamp((ee-bb*dd)/den,0.0,1.0);
-    vec3 P2=S+u*tc; float sc=max(dot(P2-uCam,rd),0.1); float dist=length(uCam+rd*sc-P2);
-    float ang=dist/sc;
-    float w=0.0006+0.0016*tc;                                   // tapers from the head back
-    float g=exp(-pow(ang/w,2.0))*pow(tc,2.5)*1.6;              // hot core
-    g+=exp(-pow(ang/(w*7.0),2.0))*pow(tc,4.0)*0.22;            // ionised wake
-    float hd=length(uCam+rd*max(dot(H-uCam,rd),0.1)-H)/max(dot(H-uCam,rd),0.1);
-    g+=exp(-pow(hd/0.004,2.0))*1.2+exp(-pow(hd/0.02,2.0))*0.12; // head bloom
-    col+=mix(vec3(1.4,0.18,0.35),vec3(2.4,1.8,1.8),tc*tc*tc)*g*uMB.w*pow(T,0.3);
-  }
-  // ---- survey vessel AF-07 with its EVA crew member (Emerald), drifting astronaut (Ember Sea) ----
-  if(uShip.w>0.0){
-    vec3 lpS,rlS,cS=vec3(0.0),cE=vec3(0.0); float twS=1e9,twE=1e9,aS=0.0,aE=0.0;
-    float cov=traceObj(0,uShip,uShipRot,uShipK,rd,pix,lpS,twS,rlS);
-    if(cov>0.0){
-      cS=shadeObj(0,lpS,rd,uShipRot,uShipK,uCam+rd*twS,pix*twS/uShipK,localNeb(vUv));
-      cS=mix(cS,col,(1.0-exp(-twS*0.006))*0.5);   // aerial perspective through the gas
-      aS=cov*uShipVis;
-    } else twS=1e9;
-    if(uEva.w>0.0){
-      vec3 lpE,rlE; float ce=traceObj(2,uEva,uEvaRot,uEvaK,rd,pix,lpE,twE,rlE);
-      if(ce>0.0){ cE=shadeObj(2,lpE,rd,uEvaRot,uEvaK,uCam+rd*twE,pix*twE/uEvaK,localNeb(vUv));
-        cE=mix(cE,col,(1.0-exp(-twE*0.006))*0.5); aE=ce*uShipVis; } else twE=1e9;
-    }
-    if(twE>twS){ col=mix(col,cE,aE); col=mix(col,cS,aS); } else { col=mix(col,cS,aS); col=mix(col,cE,aE); }
-    mask*=(1.0-aS)*(1.0-aE);
-    // navigation lights: port red and starboard green on the radiator tips, a white strobe at the bow
-    vec3 nl[3]; nl[0]=uShipRot*vec3(2.74,0.0,-1.45); nl[1]=uShipRot*vec3(-2.74,0.0,-1.45); nl[2]=uShipRot*vec3(0.0,0.675,3.3);
-    vec3 nc[3]; nc[0]=vec3(2.0,0.15,0.1); nc[1]=vec3(0.15,2.0,0.4); nc[2]=vec3(2.0,1.9,1.7);
-    for(int k=0;k<3;k++){ vec3 v=uShip.xyz+nl[k]*uShipK-uCam; float dv=length(v); if(dv>twS+0.05*uShipK) continue;   // hidden behind the hull
-      float cs=dot(rd,v/dv); float a2=max(0.0,2.0-2.0*cs)*dv*dv/(uShipK*uShipK);
-      float blink=k==2? step(0.92,fract(uTime*0.55)) : 0.55+0.45*step(0.5,fract(uTime*0.25+float(k)*0.5));
-      col+=nc[k]*exp(-a2/0.0009)*blink*0.9*uShipVis; }
-  }
-  if(uAstro.w>0.0){
-    vec3 lp,rl; float tw;
-    float cov=traceObj(1,uAstro,uAstroRot,uAstroK,rd,pix,lp,tw,rl);
-    if(cov>0.0){
-      vec3 sc=shadeObj(1,lp,rd,uAstroRot,uAstroK,uCam+rd*tw,pix*tw/uAstroK,localNeb(vUv));
-      float a=cov*uAstroVis;
-      col=mix(col,sc,a); mask*=1.0-a;
-    }
-  }
-  // ---- audio response: bright gas breathes with the bass; dark regions stay still ----
-  { float lum=dot(col,vec3(0.2126,0.7152,0.0722));
-    col*=1.0+(uAudio.x-1.0)*smoothstep(0.08,1.2,lum*uExposure); }
-  // ---- bloom + grade ----
-  col+=texture(uBloom,vUv).rgb*uBloomAmt*mix(1.0,uAudio.x,0.6);
-  col*=uExposure*uFade*uGrade.x;
-  col*=vec3(1.0+uGrade.w*0.11,1.0+uGrade.w*0.012,1.0-uGrade.w*0.11);   // white balance
-  col=aces(col);
-  float l=dot(col,vec3(0.2126,0.7152,0.0722));
-  col=mix(vec3(l),col,uSat*uGrade.z);
-  col=mix(col,col*uGain,smoothstep(0.25,0.9,l));   // per-scene highlight tint
-  col*=1.0-r2*uLook.x;
-  col=pow(col,vec3(1.0/2.2));
-  col=clamp((col-0.42)*uGrade.y+0.42,0.0,1.0);   // contrast around a dark mid-point
-  // gentle toe: keep true blacks, then a faint cinematic tint in the deepest shadows
-  col=max(col-0.012,0.0)*1.012;
-  col+=uLift*0.18*(1.0-smoothstep(0.0,0.18,l))*uFade;
-  col+=(hashU(uvec3(uvec2(gl_FragCoord.xy),uint(uSeed)))-0.5)*uGrain*uLook.y*(1.0-l*0.6);
-  o=vec4(col, T*mask);
-}`;
-
-const VS_STARS = `#version 300 es
-precision highp float;
-layout(location=0) in vec4 aPos;   // xyz: dir (sky) or world pos; w: type (0 sky, 1 world)
-layout(location=1) in vec4 aData;  // x brightness, y temperature, z phase
-uniform vec3 uCam; uniform mat3 uRot; uniform vec2 uTan; uniform float uDpr,uTime,uAmt,uFade;
-uniform vec3 uTint; uniform vec4 uPlanet; uniform float uMarchFar;
-out vec3 vCol; out float vA;
-void main(){
-  vec3 w = aPos.w<0.5 ? aPos.xyz : aPos.xyz-uCam;
-  float dist=length(w); vec3 dir=w/dist;
-  vec3 v=transpose(uRot)*dir;
-  float bright=aData.x;
-  if(aPos.w>0.5){ bright=aData.x*clamp(60.0/dist,0.15,3.0); }
-  // occluded by the planet?
-  if(uPlanet.w>0.0){ vec3 oc=uCam-uPlanet.xyz; float b=dot(oc,dir); float c=dot(oc,oc)-uPlanet.w*uPlanet.w; float h=b*b-c;
-    if(h>0.0 && -b-sqrt(h)>0.0 && (aPos.w<0.5 || -b-sqrt(h)<dist)) bright*=1.0-exp(-max(-b-sqrt(h)-uMarchFar*0.8,0.0)/60.0); }
-  bright*=uAmt*uFade*(0.93+0.07*sin(uTime*(0.7+aData.z)+aData.z*40.0));
-  vec3 cool=vec3(0.72,0.82,1.0), warm=vec3(1.0,0.78,0.58);
-  vCol=mix(mix(warm,cool,aData.y),uTint,0.45);
-  float sz=(1.1+pow(bright,0.6)*2.6)*uDpr;
-  vA=clamp(bright,0.0,2.5);
-  gl_PointSize=v.z<0.0 && vA>0.004 ? sz : 0.0;
-  gl_Position=vec4(v.x/(uTan.x),v.y/(uTan.y),0.0,-v.z);
-}`;
-const FS_STARS = `#version 300 es
-precision highp float; in vec3 vCol; in float vA; out vec4 o;
-void main(){ vec2 c=gl_PointCoord*2.0-1.0; float r2=dot(c,c); float a=exp(-r2*3.2)*vA; if(a<0.002) discard; o=vec4(vCol*a,1.0); }`;
-
-const VS_DUST = `#version 300 es
-precision highp float;
-layout(location=0) in vec4 aSeed;
-uniform vec3 uCam,uOff; uniform mat3 uRot; uniform vec2 uTan,uRes;
-uniform float uBox,uFocus,uDpr,uMax,uAmt,uTime,uFade;
-uniform vec3 uC1,uC2;
-uniform highp sampler3D uNoise;
-out vec3 vCol; out float vA; out float vSoft;
-void main(){
-  vec3 rel=(fract(aSeed.xyz-(uCam-uOff)/uBox)-0.5)*uBox;
-  float sway=aSeed.w*6.2831;
-  rel+=vec3(sin(uTime*0.11+sway),cos(uTime*0.09+sway*1.3),sin(uTime*0.07+sway*0.7))*0.35;
-  vec3 v=transpose(uRot)*rel;
-  float z=-v.z;
-  float edge=smoothstep(0.5,0.36,max(abs(rel.x),max(abs(rel.y),abs(rel.z)))/uBox);
-  float on=step(aSeed.w,uAmt);
-  // clumps and voids: density follows a slow 3D noise field in world space
-  float clump=textureLod(uNoise,(uCam+rel)*0.035+vec3(0.37,0.11,0.73),0.0).b;
-  on*=mix(0.12,1.7,smoothstep(0.32,0.72,clump));
-  float coc=abs(z-uFocus)/max(z,0.05)*uFocus;
-  float px=clamp(1.2+coc*9.0,1.0,uMax)*uDpr;
-  float glow=fract(aSeed.w*91.7)>0.94 ? 3.2 : 1.0;
-  vA=edge*on*glow*smoothstep(0.25,1.2,z)*uFade*clamp(2.4/(px/uDpr),0.07,1.0)*0.85;
-  vSoft=clamp(px/(uDpr*10.0),0.0,1.0);
-  vA*=mix(1.0,0.72,vSoft);   // large out-of-focus discs stay soft and quiet
-  vCol=mix(uC1,uC2,step(0.78,fract(aSeed.w*37.3)));
-  gl_PointSize= z>0.1 && vA>0.002 ? px : 0.0;
-  gl_Position=vec4(v.x/uTan.x,v.y/uTan.y,0.0,z);
-}`;
-const FS_DUST = `#version 300 es
-precision highp float; in vec3 vCol; in float vA; in float vSoft; out vec4 o;
-void main(){
-  vec2 c=gl_PointCoord*2.0-1.0; float d=length(c);
-  float disc=smoothstep(1.0,1.0-mix(0.9,0.42,vSoft),d);
-  float ring=mix(1.0,0.9+0.12*smoothstep(0.6,0.95,d),vSoft);   // a hint of a lens rim, not a soap bubble
-  float a=disc*ring*vA; if(a<0.002) discard;
-  o=vec4(vCol*a,1.0);
-}`;
+const VS_DUST = glsl(VS_DUST_SRC);
+const FS_DUST = glsl(FS_DUST_SRC);
 
 /* ---------------- GL helpers ---------------- */
 function compile(type, src) { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); return s; }
@@ -1775,7 +537,7 @@ function viewBox() {
 function applyViewBox() {
   const vb = viewBox(), full = vb.w === innerWidth && vb.h === innerHeight;
   Object.assign(canvas.style, full ? { width: '', height: '', right: '', bottom: '' } : { width: vb.w + 'px', height: vb.h + 'px', right: 'auto', bottom: 'auto' });
-  resize();
+  if (raf) st.needResize = true; else resize();   // resize just before the next frame draws (never a blank frame)
   if (PH.on) { layoutMask(); syncPhotoUI(); }
 }
 function setPanelHidden(h) {
@@ -1788,7 +550,8 @@ function resize() {
   const q = QUALITY[st.q];
   dpr = Math.min(window.devicePixelRatio || 1, q.dpr) * (st.adapt < 0.75 ? 0.85 : 1);
   W = Math.max(2, Math.round(vb.w * dpr)); H = Math.max(2, Math.round(vb.h * dpr));
-  canvas.width = W; canvas.height = H;
+  if (canvas.width !== W) canvas.width = W;   // reassigning reallocates the drawing buffer: only when it changes
+  if (canvas.height !== H) canvas.height = H;
   // photo mode: time is frozen, so the preview can afford a much sharper, accumulated volume
   // (the preview stays within ~2× the live cost and follows adaptive scaling; captures render natively regardless)
   const nk = Math.min(1, Math.max(q.neb * st.adapt, 0.24) * (PH.on ? 1.4 : 1));
@@ -1954,10 +717,11 @@ function updatePath(dt) {
     st.s = lerp(T.from, T.to, k);
     if (T.t >= 1) st.tween = null;
   } else {
-    // critically damped follow of scroll target
-    const w = 1.6, x = st.s - st.sTarget;
-    st.sVel += (-w * w * x - 2 * w * st.sVel) * dt;
-    st.s += st.sVel * dt;
+    // critically damped follow of the scroll target (the original, unhurried glide: successive wheel notches
+    // blend into one drift), integrated exactly so it is the same at 30, 60 or 144 fps and never overshoots
+    const w = 1.6, x = st.s - st.sTarget, k = st.sVel + w * x, ex = Math.exp(-w * dt);
+    st.s = st.sTarget + (x + k * dt) * ex;
+    st.sVel = (st.sVel - w * k * dt) * ex;
     // in the finale, drift ever closer to the light
     if (st.entered && st.s > LAST - 0.15 && !st.dragging && st.idleT > 6) st.sTarget = Math.min(st.sTarget + dt * 0.0035, S_MAX);
   }
@@ -2050,6 +814,7 @@ function render(dt) {
 
   // ---------- 1. nebula ----------
   const axA = beamAxis(LA, time, BEAM_A), axB = beamAxis(LB, time, BEAM_B);
+  let timing = false;   // GPU timer for the P readout; read again after the block below
   if (!RT.skipNeb) {
   // swap history: last frame's result becomes uPrev
   [tNeb, tNebPrev] = [tNebPrev, tNeb];
@@ -2060,7 +825,7 @@ function render(dt) {
   if (!cam.prevRot) { cam.prevRot = new Float32Array(cam.rot); cam.prevPos = cam.pos.slice(); cam.prevTan = cam.tan.slice(); }
   const jump = dist3(cam.pos, cam.prevPos);
   const hcap = PH.on && st.camStill > 0.5 ? 0.9 : 0.85;
-  const hist = RT.hist >= 0 ? RT.hist : histOK && jump < 8 && turn < 0.3 ? hcap : 0;
+  const hist = RT.hist >= 0 ? RT.hist : histOK && jump < 8 && turn < 0.3 ? clamp(hcap - Math.abs(st.sVel) * 2.5, 0.4, hcap) : 0;
   const Pn = P.neb;
   gl.useProgram(Pn.p);
   gl.bindFramebuffer(gl.FRAMEBUFFER, tNeb.fb); gl.viewport(0, 0, tNeb.w, tNeb.h);
@@ -2084,7 +849,7 @@ function render(dt) {
   set(Pn, 'uLP1', LB.pos); set(Pn, 'uLC1', sc3(LB.col, wB * AU.light)); set(Pn, 'uLX1', f4(LB.radius, LB.scatter, LB.pulse * wB, LB.core));
   set(Pn, 'uPlanet', v4(PLANET.c, PLANET.r)); set(Pn, 'uDbg', DBG);
   set(Pn, 'uBeam0', v4(axA, LA.beam * wA)); set(Pn, 'uBeam1', v4(axB, LB.beam * wB));
-  const timing = extTimer && !$('perf').hidden && !gpuQ.q && !RT.out;
+  timing = !!(extTimer && !$('perf').hidden && !gpuQ.q && !RT.out);
   if (timing) { gpuQ.q = gl.createQuery(); gl.beginQuery(extTimer.TIME_ELAPSED_EXT, gpuQ.q); }
   drawFS(tNeb.w, tNeb.h);
   if (timing) gl.endQuery(extTimer.TIME_ELAPSED_EXT);
@@ -2137,7 +902,7 @@ function render(dt) {
   gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_3D, noiseTex); seti(Pc, 'uNoise', 2);
   set(Pc, 'uRes', f2(W, H)); set(Pc, 'uNebTexel', f2(1 / tNeb.w, 1 / tNeb.h));
   set(Pc, 'uTime', time); set(Pc, 'uExposure', e.exposure); set(Pc, 'uBloomAmt', e.bloom * q.bloom);
-  set(Pc, 'uSat', e.sat); set(Pc, 'uGrain', e.grain * 0.55);   // a fine, quiet grain: enough to break banding, not enough to read as noise set(Pc, 'uLift', e.lift);
+  set(Pc, 'uSat', e.sat); set(Pc, 'uGrain', e.grain * 0.55); set(Pc, 'uLift', e.lift);   // grain: fine and quiet, enough to break banding
   set(Pc, 'uFade', smooth(0, 1, intro) * st.fade);
   set(Pc, 'uCam', cam.pos); set(Pc, 'uRot', cam.rot); set(Pc, 'uTan', cam.tan);
   set(Pc, 'uLP0', LA.pos); set(Pc, 'uLC0', sc3(LA.col, wA * beamFlash(LA, axA) * AU.light)); set(Pc, 'uLX0', f4(LA.radius, LA.scatter, LA.pulse, LA.core));
@@ -2187,7 +952,10 @@ function render(dt) {
    Streamed with byte progress (feeds the loader), decoded by the browser's
    media element, routed through Web Audio for smooth fades and an opening
    low-pass sweep. Nothing plays until the visitor clicks Enter. */
-const SOUNDTRACK = 'afterlight.mp3', SOUNDTRACK_BYTES = 6493824;
+// Where the song may live, tried in order until one answers: beside this page (works on any host, including a
+// GitHub Pages project site under /<repo>/), the site root ('/afterlight.mp3': a Vite public/ folder, Vercel,
+// Netlify), then the capitalised name the track was supplied with (hosts are case-sensitive).
+const SOUNDTRACK = ['afterlight.mp3', '/afterlight.mp3', 'Afterlight.mp3', '/Afterlight.mp3'], SOUNDTRACK_BYTES = 6493824;
 let VOL = 0.9;
 // Audio-reactive state. Bands are measured against their own recent average, so the
 // world responds to changes in the music (a swell, a new instrument), not raw loudness.
@@ -2198,8 +966,12 @@ const audio = {
   avg: { bass: 0.3, mid: 0.3, treble: 0.2 },   // initialised up front: update() runs from page load
   async load(onProgress) {
     try {
-      const res = await fetch(SOUNDTRACK);
-      if (!res.ok) throw new Error('HTTP ' + res.status);
+      let res = null, tried = [];
+      for (const c of [...new Set(SOUNDTRACK.map(p => new URL(p, document.baseURI).href))]) {
+        tried.push(c);
+        try { const r = await fetch(c); if (r.ok) { res = r; break; } } catch (e) {}
+      }
+      if (!res) throw new Error('not found at ' + tried.join(', '));
       const total = +res.headers.get('Content-Length') || SOUNDTRACK_BYTES;
       const chunks = [];
       if (res.body && res.body.getReader) {
@@ -2303,7 +1075,7 @@ const AUTO_Q = st.q;   // the tier detected from this device
 function applyQuality(v) {
   PREF.q = QKEYS.includes(v) || v === 'auto' ? v : 'auto';
   st.q = PREF.q === 'auto' ? AUTO_Q : PREF.q; st.adapt = 1;
-  if (P.neb) resize();
+  if (P.neb) { if (raf) st.needResize = true; else resize(); }
   syncSeg('segQ', PREF.q);
 }
 function applyMotion(v) { PREF.motion = v; window.__motionPref = v; syncSeg('segM', v); }
@@ -2593,9 +1365,9 @@ function updateHud(dt) {
   }
   // finale message
   if (st.s > LAST - 0.18) st.finaleT += dt; else st.finaleT = 0;
-  const msgOn = st.auto ? (st.songT > MESSAGE_AT[0] && st.songT < MESSAGE_AT[1] && st.s > LAST - 0.15) : (st.finaleT > 2.5 && st.finaleT < 40);
+  const msgOn = st.auto ? (st.songT > MESSAGE_AT[0] && st.songT < MESSAGE_AT[1] && st.s > LAST - 0.15) : (st.finaleT > 2.5 && st.finaleT < 12);
   $('finale').classList.toggle('on', msgOn);
-  if (!CRED.shown && ((st.auto && st.songT > SONG_LEN - 4) || (!st.auto && st.finaleT > 42))) showCredits(false);
+  if (!CRED.shown && ((st.auto && st.songT > MESSAGE_AT[0] + 10) || (!st.auto && st.finaleT > 12.5))) showCredits(false);
 }
 
 /* ---------------- input ---------------- */
@@ -2639,7 +1411,8 @@ addEventListener('wheel', e => {
   if (PH.on) { if (!$('ppanel').contains(e.target)) { PH.fov = clamp(PH.fov + clamp(e.deltaY, -120, 120) * 0.03, 15, 100); syncPhotoUI(); } return; }
   if (st.auto) { setAuto(false); st.sTarget = st.s; }
   st.tween = null;
-  st.sTarget = clamp(st.sTarget + clamp(e.deltaY, -120, 120) * 0.0011, 0, S_MAX);
+  const unit = e.deltaMode === 1 ? 40 : e.deltaMode === 2 ? innerHeight : 1;   // lines / pages → pixels
+  st.sTarget = clamp(st.sTarget + clamp(e.deltaY * unit, -120, 120) * 0.0011, 0, S_MAX);
   if (!st.scrolled) { st.scrolled = true; $('hint').style.opacity = 0; }
 }, { passive: false });
 addEventListener('keydown', e => {
@@ -2668,7 +1441,7 @@ addEventListener('keydown', e => {
   else if (e.key === 'a' || e.key === 'A') $('btnAuto').click();
 });
 document.addEventListener('visibilitychange', () => { if (document.hidden) { cancelAnimationFrame(raf); raf = 0; audio.suspend(); } else { audio.resume(); lastT = performance.now(); if (!raf && !st.lost) raf = requestAnimationFrame(loop); } });
-addEventListener('resize', () => resize());
+addEventListener('resize', () => { if (raf) st.needResize = true; else resize(); });   // applied at the start of the next frame, before drawing
 
 function photoKey(e) {
   const k = e.key.toLowerCase(), tag = e.target && e.target.tagName;
@@ -2686,11 +1459,23 @@ function photoKey(e) {
   }
 }
 /* ---------------- main loop + adaptive resolution ---------------- */
-let raf = 0, lastT = performance.now(), win = { n: 0, sum: 0, good: 0 };
+let raf = 0, lastT = performance.now(), win = { n: 0, sum: 0, good: 0, need: 4, lastUp: -1e9 };
 function loop(now) {
   raf = requestAnimationFrame(loop);
   const dt = Math.min((now - lastT) / 1000, 0.1); lastT = now;
   if (st.capturing) return;           // a photo capture owns the GPU until it finishes
+  if (st.needResize) { st.needResize = false; resize(); }
+  // adaptive resolution: keep near 60 fps by scaling the nebula buffer. Applied before this frame is drawn:
+  // resizing clears the canvas, and a clear after drawing would put a black frame on screen.
+  win.n++; win.sum += dt;
+  if (win.n >= 45 && !PH.on) {
+    const avg = win.sum / win.n * 1000;
+    // step down quickly; step up slowly, and wait twice as long each time a step up had to be undone
+    if (avg > 21 && st.adapt > 0.55) { st.adapt = Math.max(0.55, st.adapt * 0.88); resize(); win.good = 0; if (now - win.lastUp < 8000) win.need = Math.min(32, win.need * 2); }
+    else if (avg < 17.6) { if (++win.good >= win.need && st.adapt < 1) { st.adapt = Math.min(1, st.adapt * 1.05); resize(); win.good = 0; win.lastUp = now; } }
+    if (!$('perf').hidden) $('perf').textContent = `FPS     ${(1000 / avg).toFixed(1)}\nFRAME   ${avg.toFixed(2)} ms\nNEBULA  ${gpuQ.ms ? gpuQ.ms.toFixed(2) + ' ms (gpu)' : 'n/a'}\nQUALITY ${st.q}${PREF.q === 'auto' ? ' (auto)' : ''}  adapt ${st.adapt.toFixed(2)}\nBUFFER  ${tNeb.w}×${tNeb.h} / ${W}×${H}\nSTEPS   ${QUALITY[st.q].steps}  OCT ${QUALITY[st.q].oct}\nS       ${st.s.toFixed(3)}  SONG ${st.songT.toFixed(1)}s ${st.auto ? 'AUTO' : 'FREE'}\nAUDIO   bass ${AU.bass.toFixed(2)} mid ${AU.mid.toFixed(2)} high ${AU.treble.toFixed(2)}`;
+    win.n = 0; win.sum = 0;
+  }
   if (!PH.on) st.time += dt;          // photo mode freezes the moment
   if (PH.on) photoMove(dt);
   if (st.entered) updateSongTime(dt);
@@ -2709,15 +1494,6 @@ function loop(now) {
   render(dt);
   audio.update(dt);
   updateHud(dt);
-  // adaptive resolution: keep near 60 fps by scaling the nebula buffer
-  win.n++; win.sum += dt;
-  if (win.n >= 45 && !PH.on) {
-    const avg = win.sum / win.n * 1000;
-    if (avg > 21 && st.adapt > 0.55) { st.adapt = Math.max(0.55, st.adapt * 0.88); resize(); win.good = 0; }
-    else if (avg < 17.6) { if (++win.good >= 4 && st.adapt < 1) { st.adapt = Math.min(1, st.adapt * 1.06); resize(); win.good = 0; } }
-    if (!$('perf').hidden) $('perf').textContent = `FPS     ${(1000 / avg).toFixed(1)}\nFRAME   ${avg.toFixed(2)} ms\nNEBULA  ${gpuQ.ms ? gpuQ.ms.toFixed(2) + ' ms (gpu)' : 'n/a'}\nQUALITY ${st.q}${PREF.q === 'auto' ? ' (auto)' : ''}  adapt ${st.adapt.toFixed(2)}\nBUFFER  ${tNeb.w}×${tNeb.h} / ${W}×${H}\nSTEPS   ${QUALITY[st.q].steps}  OCT ${QUALITY[st.q].oct}\nS       ${st.s.toFixed(3)}  SONG ${st.songT.toFixed(1)}s ${st.auto ? 'AUTO' : 'FREE'}\nAUDIO   bass ${AU.bass.toFixed(2)} mid ${AU.mid.toFixed(2)} high ${AU.treble.toFixed(2)}`;
-    win.n = 0; win.sum = 0;
-  }
   if (!st.entered) {
     st.fade = Math.min(1, st.fade + dt * 0.15);
   }
@@ -2874,7 +1650,7 @@ function showCredits(now) {
 function hideCredits() {
   if (!CRED.open) return; CRED.open = false;
   const c = $('credits'); c.classList.remove('on'); document.body.classList.remove('cred'); $('btnCred').setAttribute('aria-expanded', 'false');
-  setTimeout(() => { if (!c.classList.contains('on')) c.hidden = true; }, 2000);
+  setTimeout(() => { if (!c.classList.contains('on')) c.hidden = true; }, 1200);
   if (CRED.last && CRED.last.focus && c.contains(document.activeElement)) CRED.last.focus({ preventScroll: true });
 }
 $('btnCred').addEventListener('click', () => (CRED.open ? hideCredits() : showCredits(true)));
@@ -2883,7 +1659,3 @@ $('crStay').addEventListener('click', hideCredits);
 $('crAgain').addEventListener('click', () => { hideCredits(); CRED.shown = false; st.cut = 1.4; setAuto(true); });
 boot();
 }
-</script>
-
-
-</html>

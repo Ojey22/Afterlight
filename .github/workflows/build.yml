@@ -1,0 +1,38 @@
+# Builds AFTERLIGHT with the exact dependencies in package-lock.json on every push and pull request,
+# checks that the soundtrack and the page made it into dist/, and keeps the built site as a
+# downloadable artifact (Actions → the run → Artifacts → afterlight-dist).
+name: Build
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - run: npm run build
+
+      - name: Verify the build output
+        run: |
+          test -f dist/index.html
+          test -f dist/afterlight.mp3
+          test "$(stat -c %s dist/afterlight.mp3)" = "$(stat -c %s public/afterlight.mp3)"
+          ls dist/assets/*.js dist/assets/*.css
+          grep -q 'src="./assets/' dist/index.html
+          echo "dist/ contents:"; find dist -type f -printf '%10s  %p\n'
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: afterlight-dist
+          path: dist

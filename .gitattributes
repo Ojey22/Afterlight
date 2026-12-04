@@ -1,0 +1,8 @@
+# Line endings: keep LF in the repository and in every checkout, including Windows.
+* text=auto eol=lf
+
+# Shader sources are compiled at runtime; keep them byte-for-byte LF everywhere.
+*.glsl text eol=lf
+
+# The soundtrack is binary: never touch its bytes.
+*.mp3 binary
